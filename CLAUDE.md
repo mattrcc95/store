@@ -15,6 +15,7 @@ This file is loaded automatically at the start of every Claude Code session in t
 - Postgres 17: db/user/password `store`/`store`/`store` (throwaway dev values), port 5432, named volume `postgres-data`.
 - Manual control: `docker compose up -d` / `docker compose down` (add `-v` to wipe data).
 - Docker Desktop + WSL2 installed 2026-10-15. Docker CLI lives in `C:\Program Files\Docker\Docker\resources\bin` (may not be on PATH in older shells).
+- **Schema is managed by Flyway** (`src/main/resources/db/migration/V<n>__<description>.sql`), Hibernate runs with `ddl-auto=validate` (startup fails if entities and tables disagree). Every entity change needs a new migration script; never edit a migration that has already been applied/merged. Required columns on tables with data: add nullable → backfill → `SET NOT NULL` (or use a `DEFAULT`). `baseline-on-migrate=true` + `baseline-version=1` marks pre-Flyway databases as V1.
 - Tests: compose support is skipped in tests; instead `TestcontainersConfiguration` (src/test) starts a throwaway `postgres:17` via `@ServiceConnection`. Integration tests add `@Import(TestcontainersConfiguration.class)`. Docker must be running for `mvnw test`.
 
 ## Repo & environment
@@ -45,7 +46,11 @@ This file is loaded automatically at the start of every Claude Code session in t
 - 2026-10-15 — Added User entity + CRUD API (layered, validated, `spring-boot-starter-validation`), 7 MockMvc tests on Testcontainers; verified live with curl against compose Postgres. Not committed yet (user's request).
 - 2026-10-15 — Validation messages now locale-independent English; update switched from full `PUT` to partial `PATCH`.
 - 2026-10-15 — Added GitHub Actions CI (`.github/workflows/ci.yml`): job `build` (`mvnw package -DskipTests`) → job `test` (`mvnw test`, needs build; Testcontainers uses the runner's Docker). JDK 17 Temurin, Maven cache. Triggers: push to `main`, `pull_request` into `main`, manual. Set `mvnw` executable bit in git (`git update-index --chmod=+x`).
+- 2026-10-15 — Branch `flyway-migrations`: introduced Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`), `V1__create_users.sql` = current `users` table, `ddl-auto=validate`. Local dev DB baselined at V1 (data kept).
+
+- 2026-10-15 — Username/password work dropped for now (branch `jwt-auth` deleted); the code was parked in `git stash` ("username/password WIP ...") for later JWT work. If it comes back, it needs a `V2` migration (add nullable → backfill → NOT NULL + unique). After deleting source files run `mvnw clean` — stale classes in `target/` break startup.
 
 ## Next steps
+- Push `flyway-migrations`, open PR, merge
 - User to review the User API and commit it
 - Define further entities/endpoints for the store
