@@ -7,7 +7,15 @@ This file is loaded automatically at the start of every Claude Code session in t
 - Spring Boot **4.1.1** app, Java **17**, Maven (use the wrapper: `./mvnw` / `mvnw.cmd`)
 - Package: `com.example.store`, entry point `src/main/java/com/example/store/StoreApplication.java`
 - Dependencies: Spring Web MVC, Spring Data JPA, PostgreSQL driver
-- Config: `src/main/resources/application.properties` (only `spring.application.name=store` so far — no datasource configured yet, so the app/tests will fail to start until one is added)
+- Config: `src/main/resources/application.properties` — no datasource URL/credentials; they come from `compose.yaml` (see Infrastructure)
+
+## Infrastructure (local dev)
+- Containerized with **Docker Compose** (`compose.yaml` in repo root). Plan: add RabbitMQ, Elasticsearch and other services there as needed, one file for the whole stack.
+- `spring-boot-docker-compose` (dev-only, optional) starts the compose services when the app runs and auto-configures connections (`lifecycle-management=start-only`: containers keep running after the app stops).
+- Postgres 17: db/user/password `store`/`store`/`store` (throwaway dev values), port 5432, named volume `postgres-data`.
+- Manual control: `docker compose up -d` / `docker compose down` (add `-v` to wipe data).
+- Docker Desktop + WSL2 installed 2026-10-15. Docker CLI lives in `C:\Program Files\Docker\Docker\resources\bin` (may not be on PATH in older shells).
+- Compose support is skipped in tests by default → `StoreApplicationTests` has no DB. Planned fix: Testcontainers.
 
 ## Repo & environment
 - GitHub: https://github.com/mattrcc95/store (private), default branch `main`, remote `origin`
@@ -20,7 +28,9 @@ This file is loaded automatically at the start of every Claude Code session in t
 
 ## Progress log
 - 2026-10-15 — Initial commit of the generated Spring Boot project; created private GitHub repo and pushed `main`. Added this CLAUDE.md.
+- 2026-10-15 — Chose Docker Compose for local infra. Installed Docker Desktop + WSL2; added `compose.yaml` (Postgres), `spring-boot-docker-compose` dependency, JPA settings. Project compiles.
+- 2026-10-15 — After reboot: verified end-to-end — `mvnw spring-boot:run` starts the `store-postgres-1` container, Hikari connects (Postgres 17.11), app starts on :8080. Committed & pushed the DB setup.
 
 ## Next steps
-- Configure the PostgreSQL datasource
+- Add Testcontainers so tests get their own Postgres
 - Define what the store app should do (entities, endpoints)
