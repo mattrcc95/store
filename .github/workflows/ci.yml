@@ -15,12 +15,55 @@ concurrency:
 permissions:
   contents: read
 
-# Two independent chains running in parallel; each test job waits only for its own build:
-#   backend-build  -> backend-test
-#   frontend-build -> frontend-test
+# "changes" decides what to run, then two independent chains run in parallel; each test job waits only for
+# its own build:
+#   changes -> backend-build  -> backend-test     (if backend/ changed)
+#           -> frontend-build -> frontend-test    (if frontend/ changed)
+# A chain that isn't needed shows as "skipped", which also satisfies required status checks.
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Compares with the PR's base, or with the previous tip of main on a push. Workflow changes, manual runs
+      # and an unknown base (new branch, force push) run everything.
+      - name: Compare with the base
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          run_all() {
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "Running both chains: $1" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          [ "$EVENT" = "workflow_dispatch" ] && run_all "manual run"
+          git cat-file -e "${BASE}^{commit}" 2>/dev/null || run_all "base commit '${BASE}' unknown"
+
+          changed=$(git diff --name-only "$BASE" HEAD)
+          printf 'Changed files:\n%s\n' "$changed"
+          grep -q '^\.github/workflows/' <<< "$changed" && run_all "the CI workflow changed"
+
+          backend=false; frontend=false
+          grep -q '^backend/' <<< "$changed" && backend=true
+          grep -q '^frontend/' <<< "$changed" && frontend=true
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "Backend chain: $backend, frontend chain: $frontend" >> "$GITHUB_STEP_SUMMARY"
+
   backend-build:
     name: Backend build
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -68,6 +111,8 @@ jobs:
 
   frontend-build:
     name: Frontend build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
