@@ -7,7 +7,7 @@ This file is loaded automatically at the start of every Claude Code session in t
 - Spring Boot **4.1.1** app, Java **17**, Maven (use the wrapper: `./mvnw` / `mvnw.cmd`)
 - Package: `com.example.store`, entry point `src/main/java/com/example/store/StoreApplication.java`
 - Dependencies: Spring Web MVC, Spring Data JPA, PostgreSQL driver, Flyway, Validation, Spring Security + OAuth2 Resource Server (JWT)
-- **Run locally:** `mvnw spring-boot:run -Dspring-boot.run.profiles=local` — the `local` profile loads the git-ignored `src/main/resources/application-local.properties` (JWT secret, super admin password/name/surname, seed password) and enables `DevDataSeeder`. Without these values startup fails on purpose.
+- **Run locally:** IntelliJ run configuration **Store (local)** (`.run/`), or `mvnw spring-boot:run -Dspring-boot.run.profiles=local` — the `local` profile loads the git-ignored `src/main/resources/application-local.properties` (JWT secret, super admin password/name/surname, seed password) and enables `DevDataSeeder`. Without these values startup fails on purpose.
 - Config: `src/main/resources/application.properties` — no datasource URL/credentials; they come from `compose.yaml` (see Infrastructure)
 
 ## Infrastructure (local dev)
@@ -67,9 +67,10 @@ This file is loaded automatically at the start of every Claude Code session in t
 - 2026-10-15 — Branch `jwt-auth` (recreated from `main`): username/password work restored + `V2__add_username_and_password.sql`; 14 tests pass; V2 verified on dev DB with existing rows. Not committed.
 - 2026-10-15 — On `jwt-auth`: stateless JWT login, roles (SUPER_ADMIN/ADMIN/REGULAR), organizations table + SUPER_ADMIN-only CRUD, `/users/me`, per-request user/token-version check, super admin initializer, local dev seeder, V3 migration. Local DB wiped (`down -v`) and reseeded (m.ricci + 5 orgs × 4 users). 52 tests pass; verified live with curl per role. Not committed yet.
 - 2026-10-15 — Refactor on `jwt-auth`: single `ApiException` instead of 9 exception classes, security plumbing folded into `SecurityConfig`, `IntegrationTestSupport` base class for tests; fixed blank strings (incl. empty password) being accepted, constraint races now 409. Added `README.md`. 50 tests pass. Not committed yet.
-- 2026-10-15 — Hardening on `jwt-auth`: password policy (≥8 chars), case-insensitive usernames (+ V4 migration, applied to dev DB), configurable HTTPS redirect + HSTS + forwarded headers, CORS allow-list. 60 tests pass; verified live (mixed-case login, CORS preflight). Not committed yet.
+- 2026-10-15 — Hardening on `jwt-auth`: password policy (≥8 chars), case-insensitive usernames (+ V4 migration, applied to dev DB), configurable HTTPS redirect + HSTS + forwarded headers, CORS allow-list. 60 tests pass; verified live (mixed-case login, CORS preflight). Committed (`9db2d46`) and pushed to `origin/jwt-auth`; PR not opened yet.
+- 2026-10-15 — Added shared IntelliJ run configuration `.run/Store (local).run.xml` (Maven, via wrapper: `spring-boot:run -Dspring-boot.run.profiles=local`); user confirmed it works.
 
 ## Next steps
-- Review, then commit/push `jwt-auth` and open the PR into `main`
+- Open the PR `jwt-auth` → `main` (CI runs on it), merge
 - Out of scope so far: SUPER_ADMIN master console (UI), refresh tokens, login rate limiting (top remaining security item), pagination
 - Define further entities/endpoints for the store
