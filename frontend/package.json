@@ -1,0 +1,16 @@
+{
+  "name": "store-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:client": "vite --config client/vite.config.js",
+    "dev:console": "vite --config master-console/vite.config.js",
+    "build": "vite build --config client/vite.config.js && vite build --config master-console/vite.config.js"
+  },
+  "dependencies": {
+    "preact": "^11.0.1"
+  },
+  "devDependencies": {
+    "vite": "^8.3.4"
+  }
+}

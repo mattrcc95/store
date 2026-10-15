@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Store (all)" type="CompoundRunConfigurationType">
+    <toRun name="Backend (local)" type="MavenRunConfiguration" />
+    <toRun name="Frontend client (dev)" type="js.build_tools.npm" />
+    <toRun name="Frontend master console (dev)" type="js.build_tools.npm" />
+    <method v="2" />
+  </configuration>
+</component>
