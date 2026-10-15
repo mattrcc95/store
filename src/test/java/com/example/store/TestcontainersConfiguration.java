@@ -8,7 +8,7 @@ import org.testcontainers.utility.DockerImageName;
 
 // Gives tests their own throwaway Postgres (same image as compose.yaml); @ServiceConnection wires the datasource.
 @TestConfiguration(proxyBeanMethods = false)
-class TestcontainersConfiguration {
+public class TestcontainersConfiguration {
 
 	@Bean
 	@ServiceConnection

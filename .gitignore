@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Local scratch files (not committed) ###
+src/main/resources/sample-curls.txt
