@@ -1,86 +1,141 @@
 package com.example.store.user;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.store.auth.AuthenticatedUser;
+import com.example.store.common.ApiException;
+import com.example.store.organization.OrganizationDao;
+
+// Role-level access is already enforced by SecurityConfig; this applies the per-target rules.
 @Service
 @Transactional(readOnly = true)
 public class UserService {
 
-	// BCrypt only looks at the first 72 bytes of a password; Spring Security rejects longer ones.
-	static final int MAX_PASSWORD_BYTES = 72;
-
 	private final UserDao userDao;
 
-	private final PasswordEncoder passwordEncoder;
+	private final OrganizationDao organizationDao;
 
-	public UserService(UserDao userDao, PasswordEncoder passwordEncoder) {
+	private final PasswordHasher passwordHasher;
+
+	private final UserAccessPolicy accessPolicy;
+
+	public UserService(UserDao userDao, OrganizationDao organizationDao, PasswordHasher passwordHasher,
+			UserAccessPolicy accessPolicy) {
 		this.userDao = userDao;
-		this.passwordEncoder = passwordEncoder;
+		this.organizationDao = organizationDao;
+		this.passwordHasher = passwordHasher;
+		this.accessPolicy = accessPolicy;
 	}
 
+	// SUPER_ADMIN creates an ADMIN in the requested organization; ADMIN creates a REGULAR in their own.
 	@Transactional
-	public UserResponse create(UserRequest request) {
+	public UserResponse create(AuthenticatedUser actor, UserCreateRequest request) {
+		requireManager(actor);
+		boolean bySuperAdmin = actor.role() == Role.SUPER_ADMIN;
+		if (bySuperAdmin && request.organizationId() == null) {
+			throw ApiException.invalidField("organizationId", "it is required when creating an ADMIN");
+		}
+		if (!bySuperAdmin && request.organizationId() != null) {
+			throw ApiException.invalidField("organizationId", "it must not be set: new users join your organization");
+		}
+		UUID organizationId = bySuperAdmin ? request.organizationId() : actor.organizationId();
 		requireUsernameAvailable(request.username());
-		User user = new User(request.name(), request.surname(), request.username(), hash(request.password()));
+		User user = new User(request.name(), request.surname(), request.username(),
+				passwordHasher.hash(request.password()), bySuperAdmin ? Role.ADMIN : Role.REGULAR,
+				organizationDao.getById(organizationId));
 		return UserResponse.from(userDao.save(user));
 	}
 
-	public UserResponse findById(UUID id) {
-		return UserResponse.from(getOrThrow(id));
+	// SUPER_ADMIN: everybody (optionally one organization). ADMIN: the REGULARs of their organization.
+	public List<UserResponse> findAll(AuthenticatedUser actor, UUID organizationId) {
+		requireManager(actor);
+		List<User> users;
+		if (actor.role() == Role.SUPER_ADMIN) {
+			users = organizationId == null ? userDao.findAll() : userDao.findAllByOrganization(organizationId);
+		}
+		else if (organizationId == null || organizationId.equals(actor.organizationId())) {
+			users = userDao.findAllByOrganizationAndRole(actor.organizationId(), Role.REGULAR);
+		}
+		else {
+			users = List.of();
+		}
+		return users.stream().map(UserResponse::from).toList();
 	}
 
-	public List<UserResponse> findAll() {
-		return userDao.findAll().stream().map(UserResponse::from).toList();
+	public UserResponse findById(AuthenticatedUser actor, UUID id) {
+		return UserResponse.from(getVisible(actor, id));
 	}
 
+	public UserResponse findMe(AuthenticatedUser actor) {
+		return UserResponse.from(userDao.getById(actor.id()));
+	}
+
+	// Everybody may edit their own profile (never role or organization). The SUPER_ADMIN username is fixed.
+	// A new password bumps the token version: all of the user's tokens, including the current one, stop working.
 	@Transactional
-	public UserResponse update(UUID id, UserPatchRequest request) {
-		User user = getOrThrow(id);
+	public UserResponse updateMe(AuthenticatedUser actor, UserPatchRequest request) {
+		User user = userDao.getById(actor.id());
 		if (request.name() != null) {
 			user.setName(request.name());
 		}
 		if (request.surname() != null) {
 			user.setSurname(request.surname());
 		}
-		if (request.username() != null && !request.username().equals(user.getUsername())) {
+		if (request.username() != null && !User.normalizeUsername(request.username()).equals(user.getUsername())) {
+			if (user.getRole() == Role.SUPER_ADMIN) {
+				throw ApiException.forbidden("The SUPER_ADMIN username cannot be changed");
+			}
 			requireUsernameAvailable(request.username());
 			user.setUsername(request.username());
 		}
 		if (request.password() != null) {
-			user.setPasswordHash(hash(request.password()));
+			user.changePassword(passwordHasher.hash(request.password()));
 		}
 		return UserResponse.from(user);
 	}
 
+	// An organization always keeps at least one ADMIN; it can only lose the last one by being deleted.
+	// The organization row is locked first, so two concurrent deletions can't both see "one more ADMIN left".
 	@Transactional
-	public void delete(UUID id) {
-		if (!userDao.existsById(id)) {
-			throw new UserNotFoundException(id);
+	public void delete(AuthenticatedUser actor, UUID id) {
+		User target = getVisible(actor, id);
+		if (!accessPolicy.canDelete(actor, target)) {
+			throw ApiException.forbidden("You cannot delete yourself");
 		}
-		userDao.deleteById(id);
+		if (target.getRole() == Role.ADMIN) {
+			UUID organizationId = organizationDao.getByIdForUpdate(target.getOrganizationId()).getId();
+			if (userDao.countByOrganizationAndRole(organizationId, Role.ADMIN) <= 1) {
+				throw ApiException.conflict("User is the last ADMIN of organization " + organizationId
+						+ ": delete the organization instead (DELETE /organizations/" + organizationId + ")");
+			}
+		}
+		userDao.delete(target);
 	}
 
-	private User getOrThrow(UUID id) {
-		return userDao.findById(id).orElseThrow(() -> new UserNotFoundException(id));
+	// Second line of defense: SecurityConfig already keeps REGULARs away from these endpoints.
+	private static void requireManager(AuthenticatedUser actor) {
+		if (actor.role() == Role.REGULAR) {
+			throw ApiException.forbidden("You are not allowed to manage users");
+		}
+	}
+
+	// Users outside the caller's reach look exactly like users that don't exist.
+	private User getVisible(AuthenticatedUser actor, UUID id) {
+		User user = userDao.getById(id);
+		if (!accessPolicy.canView(actor, user)) {
+			throw ApiException.notFound("User", id);
+		}
+		return user;
 	}
 
 	private void requireUsernameAvailable(String username) {
 		if (userDao.existsByUsername(username)) {
-			throw new UsernameAlreadyTakenException(username);
+			throw ApiException.conflict("Username '" + username + "' is already taken");
 		}
-	}
-
-	private String hash(String password) {
-		if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
-			throw new InvalidPasswordException("it must not exceed " + MAX_PASSWORD_BYTES + " bytes");
-		}
-		return passwordEncoder.encode(password);
 	}
 
 }

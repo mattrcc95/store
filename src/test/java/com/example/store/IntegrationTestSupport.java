@@ -1,0 +1,106 @@
+package com.example.store;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import com.example.store.auth.TokenService;
+import com.example.store.organization.Organization;
+import com.example.store.organization.OrganizationRepository;
+import com.example.store.user.Role;
+import com.example.store.user.User;
+import com.example.store.user.UserRepository;
+
+// Base class of the integration tests: the full application against a Testcontainers Postgres, MockMvc
+// (security filters included) and the "test" profile (src/test/resources/application-test.properties).
+// All subclasses share one Spring context and one database, reset before each test to just the SUPER_ADMIN.
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(TestcontainersConfiguration.class)
+public abstract class IntegrationTestSupport {
+
+	protected static final String PASSWORD = "s3cret";
+
+	// Must match store.super-admin.* in application-test.properties.
+	protected static final String SUPER_ADMIN_USERNAME = "m.ricci";
+
+	protected static final String SUPER_ADMIN_PASSWORD = "super-admin-test-password";
+
+	// BCrypt is deliberately slow: hash the shared password once for the whole run.
+	private static String passwordHash;
+
+	@Autowired
+	protected MockMvc mockMvc;
+
+	@Autowired
+	protected UserRepository userRepository;
+
+	@Autowired
+	protected OrganizationRepository organizationRepository;
+
+	@Autowired
+	protected PasswordEncoder passwordEncoder;
+
+	@Autowired
+	private TokenService tokenService;
+
+	@BeforeEach
+	void resetDatabase() {
+		userRepository.deleteAll(userRepository.findAll().stream()
+				.filter(user -> user.getRole() != Role.SUPER_ADMIN)
+				.toList());
+		organizationRepository.deleteAll();
+		User superAdmin = superAdmin();
+		if (!passwordEncoder.matches(SUPER_ADMIN_PASSWORD, superAdmin.getPasswordHash())) {
+			superAdmin.changePassword(passwordEncoder.encode(SUPER_ADMIN_PASSWORD));
+			userRepository.save(superAdmin);
+		}
+		if (passwordHash == null) {
+			passwordHash = passwordEncoder.encode(PASSWORD);
+		}
+	}
+
+	protected User superAdmin() {
+		return userRepository.findByRole(Role.SUPER_ADMIN).orElseThrow();
+	}
+
+	protected Organization organization(String name) {
+		return organizationRepository.save(new Organization(name));
+	}
+
+	protected User admin(Organization organization, String username) {
+		return user(organization, username, Role.ADMIN, passwordHash);
+	}
+
+	protected User regular(Organization organization, String username) {
+		return user(organization, username, Role.REGULAR, passwordHash);
+	}
+
+	protected User user(Organization organization, String username, Role role, String passwordHash) {
+		return userRepository.save(new User("Name", "Surname", username, passwordHash, role, organization));
+	}
+
+	// A real signed token, exactly as POST /auth/login would issue it.
+	protected String bearer(User user) {
+		return "Bearer " + tokenService.issue(user);
+	}
+
+	protected ResultActions perform(User as, MockHttpServletRequestBuilder request) throws Exception {
+		return mockMvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer(as)));
+	}
+
+	protected ResultActions perform(User as, MockHttpServletRequestBuilder request, String json) throws Exception {
+		return perform(as, request.contentType(MediaType.APPLICATION_JSON).content(json));
+	}
+
+}

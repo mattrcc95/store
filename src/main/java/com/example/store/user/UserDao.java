@@ -6,7 +6,10 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
-// Data-access layer: the only class that talks to the repository, so the service stays persistence-agnostic.
+import com.example.store.common.ApiException;
+
+// Data-access layer: the only class that talks to the user repository, so services stay persistence-agnostic.
+// get* methods throw a 404, find* methods return Optional. Username lookups are case-insensitive.
 @Component
 public class UserDao {
 
@@ -24,20 +27,44 @@ public class UserDao {
 		return repository.findById(id);
 	}
 
-	public List<User> findAll() {
-		return repository.findAll();
+	public User getById(UUID id) {
+		return findById(id).orElseThrow(() -> ApiException.notFound("User", id));
 	}
 
-	public boolean existsById(UUID id) {
-		return repository.existsById(id);
+	public Optional<User> findByUsername(String username) {
+		return repository.findByUsername(User.normalizeUsername(username));
+	}
+
+	public Optional<User> findSuperAdmin() {
+		return repository.findByRole(Role.SUPER_ADMIN);
+	}
+
+	public List<User> findAll() {
+		return repository.findAllByOrderByUsernameAsc();
+	}
+
+	public List<User> findAllByOrganization(UUID organizationId) {
+		return repository.findAllByOrganization_IdOrderByUsernameAsc(organizationId);
+	}
+
+	public List<User> findAllByOrganizationAndRole(UUID organizationId, Role role) {
+		return repository.findAllByOrganization_IdAndRoleOrderByUsernameAsc(organizationId, role);
+	}
+
+	public long countByOrganizationAndRole(UUID organizationId, Role role) {
+		return repository.countByOrganization_IdAndRole(organizationId, role);
 	}
 
 	public boolean existsByUsername(String username) {
-		return repository.existsByUsername(username);
+		return repository.existsByUsername(User.normalizeUsername(username));
 	}
 
-	public void deleteById(UUID id) {
-		repository.deleteById(id);
+	public void delete(User user) {
+		repository.delete(user);
+	}
+
+	public void deleteAllByOrganizationId(UUID organizationId) {
+		repository.deleteAllByOrganizationId(organizationId);
 	}
 
 }
