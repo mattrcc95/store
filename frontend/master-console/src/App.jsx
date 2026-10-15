@@ -182,7 +182,7 @@ function AllUsersPage() {
 	return (
 		<Page title="All users">
 			<label class="field">
-				<span>Organization</span>
+				<span class="field-label">Organization</span>
 				<select value={organizationId} onChange={(e) => setOrganizationId(e.currentTarget.value)}>
 					<option value="">All organizations</option>
 					{(organizations.data ?? []).map((organization) => (

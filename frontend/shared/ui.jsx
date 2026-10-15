@@ -19,16 +19,54 @@ export function useFields(initial) {
 	return [values, field, setValues];
 }
 
-export function Field({ label, error, hint, ...input }) {
+// icon: an element drawn inside the input, at its right end (e.g. PasswordField's eye).
+export function Field({ label, error, hint, icon, ...input }) {
+	const control = <input {...input} aria-invalid={error ? 'true' : undefined} />;
 	return (
 		<label class="field">
-			<span>{label}</span>
-			<input {...input} aria-invalid={error ? 'true' : undefined} />
+			<span class="field-label">{label}</span>
+			{icon ? <span class="with-icon">{control}{icon}</span> : control}
 			{error && <small class="field-error">{error}</small>}
 			{hint && !error && <small class="muted">{hint}</small>}
 		</label>
 	);
 }
+
+// A password input with the usual eye icon inside it: click to see what was typed, click again to hide it.
+export function PasswordField(props) {
+	const [visible, setVisible] = useState(false);
+	const label = visible ? 'Hide password' : 'Show password';
+	const toggle = (
+		<button type="button" class="icon-button" aria-label={label} title={label} aria-pressed={visible}
+			onClick={() => setVisible(!visible)}>
+			{visible ? <EyeOffIcon /> : <EyeIcon />}
+		</button>
+	);
+	return <Field {...props} type={visible ? 'text' : 'password'} icon={toggle} />;
+}
+
+const Icon = ({ children }) => (
+	<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+		stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		{children}
+	</svg>
+);
+
+const EyeIcon = () => (
+	<Icon>
+		<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+		<circle cx="12" cy="12" r="3" />
+	</Icon>
+);
+
+const EyeOffIcon = () => (
+	<Icon>
+		<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+		<path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+		<path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+		<line x1="1" y1="1" x2="23" y2="23" />
+	</Icon>
+);
 
 export function ErrorBanner({ error }) {
 	return error ? <div class="banner error" role="alert">{error.message}</div> : null;
@@ -108,7 +146,7 @@ export function LoginPage({ appName, subtitle, allowedRoles, wrongRoleMessage })
 				<ErrorBanner error={error} />
 				<Field label="Username" autoComplete="username" autoFocus {...field('username')}
 					error={error?.fieldErrors.username} />
-				<Field label="Password" type="password" autoComplete="current-password" {...field('password')}
+				<PasswordField label="Password" autoComplete="current-password" {...field('password')}
 					error={error?.fieldErrors.password} />
 				<button disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
 			</form>
@@ -120,7 +158,7 @@ export function LoginPage({ appName, subtitle, allowedRoles, wrongRoleMessage })
 
 // Partial update of /users/me: only changed fields are sent. A new password logs the user out everywhere
 // (the backend revokes all their tokens), so the app goes back to the login page.
-export function ProfilePage({ me, usernameLocked = false, onSaved }) {
+export function ProfilePage({ me, usernameLocked = false, showId = true, onSaved }) {
 	const initial = { name: me.name, surname: me.surname, username: me.username, password: '', confirm: '' };
 	const [values, field, setValues] = useFields(initial);
 	const { error, busy, run, setError } = useSubmit();
@@ -159,7 +197,7 @@ export function ProfilePage({ me, usernameLocked = false, onSaved }) {
 	const err = (name) => error?.fieldErrors[name];
 	return (
 		<Page title="My profile">
-			<UserDetails user={me} />
+			<UserDetails user={me} showId={showId} />
 			<form class="card" onSubmit={submit}>
 				<h2>Edit profile</h2>
 				<Banner kind="success">{saved && 'Profile saved.'}</Banner>
@@ -171,9 +209,9 @@ export function ProfilePage({ me, usernameLocked = false, onSaved }) {
 						hint={usernameLocked ? 'The SUPER_ADMIN username cannot be changed.' : 'Case-insensitive, stored in lower case.'} />
 				</div>
 				<div class="grid">
-					<Field label="New password" type="password" autoComplete="new-password" {...field('password')}
+					<PasswordField label="New password" autoComplete="new-password" {...field('password')}
 						error={err('password')} hint="Leave empty to keep it. At least 8 characters. Changing it logs you out." />
-					<Field label="Repeat new password" type="password" autoComplete="new-password" {...field('confirm')}
+					<PasswordField label="Repeat new password" autoComplete="new-password" {...field('confirm')}
 						error={err('confirm')} />
 				</div>
 				<button disabled={busy}>Save changes</button>
@@ -184,14 +222,15 @@ export function ProfilePage({ me, usernameLocked = false, onSaved }) {
 
 // ---- users ----
 
-export function UserDetails({ user }) {
+// showId: the technical id is only useful in the master console; the apps use it either way (URLs, requests).
+export function UserDetails({ user, showId = true }) {
 	return (
 		<dl class="card details">
 			<dt>Username</dt><dd>{user.username}</dd>
 			<dt>Name</dt><dd>{user.name} {user.surname}</dd>
 			<dt>Role</dt><dd><RoleBadge role={user.role} /></dd>
 			<dt>Organization</dt><dd>{user.organization?.name ?? '— (above all organizations)'}</dd>
-			<dt>Id</dt><dd><code>{user.id}</code></dd>
+			{showId && <><dt>Id</dt><dd><code>{user.id}</code></dd></>}
 		</dl>
 	);
 }
@@ -219,7 +258,7 @@ export function UserTable({ users, showOrganization = false, empty = 'No users.'
 }
 
 // One user, with a delete button when canDelete(user). After a delete it goes back to `back`.
-export function UserPage({ id, back, canDelete }) {
+export function UserPage({ id, back, canDelete, showId = true }) {
 	const result = useLoad(() => api(`/users/${id}`), [id]);
 	const { error, busy, run } = useSubmit();
 	const remove = (user) => {
@@ -234,7 +273,7 @@ export function UserPage({ id, back, canDelete }) {
 			<Loaded result={result}>
 				{(user) => (
 					<>
-						<UserDetails user={user} />
+						<UserDetails user={user} showId={showId} />
 						{error?.status === 409 && user.role === 'ADMIN'
 							? <LastAdminBanner user={user} />
 							: <ErrorBanner error={error} />}
@@ -282,7 +321,7 @@ export function CreateUserForm({ title, organizationId, onCreated }) {
 				<Field label="Name" {...field('name')} error={err('name')} />
 				<Field label="Surname" {...field('surname')} error={err('surname')} />
 				<Field label="Username" autoComplete="off" {...field('username')} error={err('username')} />
-				<Field label="Password" type="password" autoComplete="new-password" {...field('password')}
+				<PasswordField label="Password" autoComplete="new-password" {...field('password')}
 					error={err('password')} hint="At least 8 characters." />
 			</div>
 			<button disabled={busy}>Create</button>

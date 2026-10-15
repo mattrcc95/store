@@ -35,11 +35,13 @@ function ClientApp() {
 
 function ClientPage({ route, me, isAdmin, onProfileSaved }) {
 	const [section, id] = route;
-	if (!section) return isAdmin ? <UsersPage me={me} /> : <ProfilePage me={me} onSaved={onProfileSaved} />;
-	if (section === 'profile' && !id) return <ProfilePage me={me} onSaved={onProfileSaved} />;
+	if (!section) return isAdmin ? <UsersPage me={me} /> : <ProfilePage me={me} showId={false} onSaved={onProfileSaved} />;
+	if (section === 'profile' && !id) return <ProfilePage me={me} showId={false} onSaved={onProfileSaved} />;
 	if (isAdmin && section === 'users' && !id) return <UsersPage me={me} />;
 	// Whoever an ADMIN can open, they can delete (only REGULARs of their own organization are visible).
-	if (isAdmin && section === 'users') return <UserPage id={id} back={{ href: '#/users', label: 'Users' }} canDelete={() => true} />;
+	if (isAdmin && section === 'users') {
+		return <UserPage id={id} back={{ href: '#/users', label: 'Users' }} canDelete={() => true} showId={false} />;
+	}
 	return <NotFound />;
 }
 

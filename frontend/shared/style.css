@@ -81,12 +81,29 @@ code { font-size: 0.85em; }
 
 .login { min-height: 100vh; display: grid; place-items: center; padding: 1rem; }
 .login form { width: min(380px, 100%); }
-.login button { width: 100%; }
+.login form > button { width: 100%; }
 
 /* ---- forms ---- */
 
 .field { display: flex; flex-direction: column; gap: 0.25rem; margin-bottom: 0.9rem; }
-.field > span { font-size: 0.9em; font-weight: 600; }
+.field-label { font-size: 0.9em; font-weight: 600; }
+/* Input with an icon button drawn inside its right end (password eye). */
+.with-icon { position: relative; display: flex; }
+.with-icon input { flex: 1; min-width: 0; padding-right: 2.5rem; }
+.icon-button {
+	position: absolute;
+	right: 0.35rem;
+	top: 50%;
+	transform: translateY(-50%);
+	display: flex;
+	padding: 0.3rem;
+	background: none;
+	color: var(--muted);
+	border-radius: 4px;
+	cursor: pointer;
+}
+.icon-button:hover { color: var(--text); }
+.icon-button:focus-visible { outline: 2px solid var(--accent); }
 input, select {
 	font: inherit;
 	color: inherit;

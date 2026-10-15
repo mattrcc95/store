@@ -7,7 +7,7 @@ This file is loaded automatically at the start of every Claude Code session in t
 - `backend/` — Spring Boot API (everything below in *Project*, *Infrastructure*, *Domain* is relative to `backend/`). Docs: `backend/README.md`.
 - `frontend/` — two browser apps + shared code (see *Frontend*). Docs: root `README.md`.
 - `.run/` — shared IntelliJ run configs: **Backend (local)** (Maven via wrapper, working dir `backend/`), **Frontend client (dev)**, **Frontend master console (dev)** (npm), **Store (all)** (compound of the three). IntelliJ opens `store/` as the project; the Maven project is `backend/pom.xml`.
-- `.github/workflows/ci.yml` — 4 jobs, two parallel chains, each test job `needs` only its own build: `backend-build` → `backend-test` (working dir `backend/`), `frontend-build` (`npm ci && npm run build`) → `frontend-test` (`npm ci && npm test`) in `frontend/`.
+- `.github/workflows/ci.yml` — job `changes` (plain `git diff` vs PR base / previous push, no third-party action) outputs `backend`/`frontend`; then two parallel chains, each test job `needs` only its own build: `backend-build` → `backend-test` (working dir `backend/`, only if `backend/**` changed), `frontend-build` (`npm ci && npm run build`) → `frontend-test` (`npm ci && npm test`) in `frontend/` (only if `frontend/**` changed). Workflow changes, manual runs, unknown base → both; docs-only → none. Skipped jobs satisfy required checks (why not `paths:` filters).
 
 ## Project (backend)
 - Spring Boot **4.1.1** app, Java **17**, Maven (use the wrapper: `./mvnw` / `mvnw.cmd`, from `backend/`)
@@ -18,9 +18,9 @@ This file is loaded automatically at the start of every Claude Code session in t
 
 ## Frontend
 - `frontend/` is one npm project (`package.json`: `dev:client` → :5173, `dev:console` → :5174, `build` → `frontend/dist/{client,master-console}`). Deps: **Preact 11** + **Vite 8** only (JSX via Vite's built-in Oxc: `oxc.jsx.importSource = 'preact'` in `vite.app.js`, no plugin). Node 24 installed.
-- `client/` = ADMIN + REGULAR app, `master-console/` = SUPER_ADMIN app; each refuses the other roles at login (UI convenience — the backend enforces everything). `shared/`: `api.js` (fetch, `ApiError` from ProblemDetail, token in sessionStorage, auto-logout on expiry/401), `hooks.js` (hash routing, `useLoad`, `useSubmit`), `ui.jsx` (login, shell, profile, user table/page, create-user form), `style.css`.
+- `client/` = ADMIN + REGULAR app, `master-console/` = SUPER_ADMIN app; each refuses the other roles at login (UI convenience — the backend enforces everything). `shared/`: `api.js` (fetch, `ApiError` from ProblemDetail, token in sessionStorage, auto-logout on expiry/401), `hooks.js` (hash routing, `useLoad`, `useSubmit`), `ui.jsx` (login, shell, profile, user table/page, create-user form, `Field` with optional `icon` drawn inside the input, `PasswordField` = eye / eye-off inline-SVG toggle (aria-label "Show/Hide password"); `UserPage`/`ProfilePage`/`UserDetails` `showId` — off everywhere in the client, on in the console; `PasswordField` on every password input incl. login), `style.css`.
 - Apps call the backend directly (`VITE_API_URL`, default `http://localhost:8080`) → exercises CORS. Forms do no client-side validation on purpose: backend messages are shown as is.
-- Tests: `npm test` = Vitest 5 + happy-dom (`vitest.config.js`), fake backend via `test/helpers.js` (`fakeBackend`, `fakeJwt`, `loginResponse`, `problem`, `sentBodies`, `mount`/`fill`/`submit`/`click`/`goTo`/`settle`), cleanup in `test/setup.js`; rendering with `preact/test-utils` `act` (no Testing Library). Each app = `src/App.jsx` (exported `App`, tested by `App.test.jsx`) + `src/main.jsx` (render only). 33 tests.
+- Tests: `npm test` = Vitest 5 + happy-dom (`vitest.config.js`), fake backend via `test/helpers.js` (`fakeBackend`, `fakeJwt`, `loginResponse`, `problem`, `sentBodies`, `mount`/`fill`/`submit`/`click`/`goTo`/`settle`), cleanup in `test/setup.js`; rendering with `preact/test-utils` `act` (no Testing Library). Each app = `src/App.jsx` (exported `App`, tested by `App.test.jsx`) + `src/main.jsx` (render only). 37 tests.
 - Manual testing: browser walkthroughs via the Claude-in-Chrome extension (user was told to leave the window open). Use condition-based waits, override `window.confirm`; don't put "password"/"token" in result keys (redacted).
 
 ## Infrastructure (local dev)
@@ -85,6 +85,8 @@ This file is loaded automatically at the start of every Claude Code session in t
 - 2026-10-15 — `jwt-auth` merged into `main` by the user (PR #2).
 - 2026-10-15 — Branch `frontend`: repo reorganized into `backend/` + `frontend/` (history kept, local DB kept via compose `name: store`); Preact + Vite apps `client` and `master-console` with `shared/`; CI + run configs updated; backend 60 tests pass from `backend/`. Browser walkthrough of both apps passed (all role flows); it found and fixed a hash-routing bug (route read before post-login `navigate`). UX: users opened from an organization page route under it (`#/organizations/<id>/users/<id>`), friendly last-ADMIN message.
 - 2026-10-15 — On `frontend`: CI split into 4 jobs (backend/frontend build → test, parallel chains); added frontend test suite (Vitest + happy-dom, 33 tests, mutation-checked); apps split into `App.jsx` + `main.jsx`.
+- 2026-10-15 — On `frontend`: eye-icon show/hide toggle inside every password field (login, create user, own profile); client no longer displays user ids anywhere (still used in URLs/requests). 37 frontend tests.
+- 2026-10-15 — On `frontend`: CI runs only the chains whose folder changed (`changes` job); script logic checked locally on 7 scenarios + real commits.
 
 ## Next steps
 - PR #3 `frontend` → `main` opened (4-job CI); merge when green

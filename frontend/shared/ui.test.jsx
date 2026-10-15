@@ -30,6 +30,16 @@ describe('LoginPage', () => {
 		expect(isLoggedIn()).toBe(false);
 	});
 
+	it('can show the typed password', async () => {
+		const root = page();
+		const password = root.querySelector('input[name="password"]');
+
+		await click(password.parentElement.querySelector('button'));
+
+		expect(password.type).toBe('text');
+		expect(password.autocomplete).toBe('current-password');
+	});
+
 	it('refuses a role the app is not for', async () => {
 		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'REGULAR' }) });
 		const root = page();
@@ -126,6 +136,44 @@ describe('CreateUserForm', () => {
 		await submit(root.querySelector('form'));
 
 		expect(texts(root, '.banner.error')).toEqual(["Username 'ada.one' is already taken"]);
+	});
+});
+
+describe('show/hide password (eye icon)', () => {
+	const toggleOf = (input) => input.parentElement.querySelector('button');
+
+	it('reveals and hides what was typed, without submitting the form', async () => {
+		const fetchMock = fakeBackend({});
+		const root = mount(<CreateUserForm title="Add a REGULAR user" onCreated={() => {}} />);
+		const input = root.querySelector('input[name="password"]');
+		await fill(root.querySelector('form'), { password: 'typed-secret' });
+
+		expect(input.type).toBe('password');
+		expect(toggleOf(input).getAttribute('aria-label')).toBe('Show password');
+		expect(toggleOf(input).querySelector('svg')).not.toBeNull(); // an icon, no text
+		expect(toggleOf(input).textContent).toBe('');
+
+		await click(toggleOf(input));
+		expect(input.type).toBe('text');
+		expect(input.value).toBe('typed-secret');
+		expect(toggleOf(input).getAttribute('aria-label')).toBe('Hide password');
+		expect(toggleOf(input).getAttribute('aria-pressed')).toBe('true');
+
+		await click(toggleOf(input));
+		expect(input.type).toBe('password');
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('is offered for both new-password fields of the profile, each on its own', async () => {
+		const root = mount(<ProfilePage me={ME} onSaved={() => {}} />);
+		const password = root.querySelector('input[name="password"]');
+		const confirm = root.querySelector('input[name="confirm"]');
+
+		await click(toggleOf(password));
+
+		expect(password.type).toBe('text');
+		expect(confirm.type).toBe('password');
+		expect(toggleOf(confirm).getAttribute('aria-label')).toBe('Show password');
 	});
 });
 

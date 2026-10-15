@@ -88,6 +88,8 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
   - When the backend rejects the token (401: expired, password changed, user or organization deleted), the app goes back to login with an explanation.
 - **Changing your password logs you out:** the backend revokes all your tokens.
 - **Errors are shown exactly as the backend sends them:** a message banner, plus per-field messages. Forms do no validation of their own, so every rule in the UI is the backend's.
+- **Every password field** (login, creating a user, changing your own password) has the usual **eye icon** inside it: click it to see what you typed, click again to hide it.
+- The client never displays technical user ids (not even on your own profile). It still uses them in its URLs and requests. The master console shows them.
 
 ## Frontend technology
 
@@ -130,9 +132,20 @@ frontend/
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests into `main` and on pushes to `main`. It has four jobs in two independent chains that run in parallel. Each test job starts as soon as its own build has passed, without waiting for the other side:
+GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests into `main` and on pushes to `main`. A first job, **Detect changes**, decides what to run. Then two independent chains run in parallel, and each test job starts as soon as its own build has passed:
 
 ```
-Backend build  ──▶  Backend test    (./mvnw package -DskipTests, then ./mvnw test with Testcontainers Postgres)
-Frontend build ──▶  Frontend test   (npm ci + npm run build, then npm test)
+                ┌──▶ Backend build  ──▶  Backend test    (only if backend/ changed)
+Detect changes ─┤
+                └──▶ Frontend build ──▶  Frontend test   (only if frontend/ changed)
 ```
+
+| Changed files | Runs |
+|---|---|
+| `backend/**` | backend chain: `./mvnw package -DskipTests`, then `./mvnw test` (Testcontainers Postgres) |
+| `frontend/**` | frontend chain: `npm ci` + `npm run build`, then `npm test` |
+| `.github/workflows/**` | both chains |
+| only docs, `.run/`, `CLAUDE.md`, … | nothing |
+| manual run, or unknown base commit (new branch, force push) | both chains |
+
+A chain that isn't needed shows as **skipped**. That also counts as passing if these checks are ever made required for merging.

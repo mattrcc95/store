@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	fakeBackend, fill, formWithTitle, goTo, loginResponse, mount, sentBodies, settle, submit, texts,
+	click, fakeBackend, fill, formWithTitle, goTo, loginResponse, mount, sentBodies, settle, submit, texts,
 } from '../../test/helpers.js';
 import { App } from './App.jsx';
 
@@ -34,6 +34,8 @@ describe('Store client', () => {
 
 		expect(texts(root, '.topbar nav a')).toEqual(['My profile']);
 		expect(root.querySelector('h1').textContent).toBe('My profile');
+		// no technical id in the client, not even your own
+		expect(texts(root, '.details dt')).toEqual(['Username', 'Name', 'Role', 'Organization']);
 
 		await goTo('/users');
 		expect(root.querySelector('h1').textContent).toBe('Page not found');
@@ -58,6 +60,27 @@ describe('Store client', () => {
 		expect(sentBodies(fetchMock, 'POST', '/users')).toEqual([
 			{ name: 'New', surname: 'User', username: 'new.user', password: 'long-enough-1' },
 		]);
+	});
+
+	it('shows an ADMIN a REGULAR without the technical id, and still deletes by id', async () => {
+		window.confirm = () => true;
+		const root = mount(<App />);
+		const fetchMock = await logIn(root, OLIVIA, {
+			'GET /users': { body: [JAMES] },
+			'GET /users/u2': { body: JAMES },
+			'DELETE /users/u2': { status: 204 },
+		});
+
+		await click(root.querySelector('tbody a'));
+
+		expect(location.hash).toBe('#/users/u2');
+		expect(texts(root, '.details dt')).toEqual(['Username', 'Name', 'Role', 'Organization']);
+		expect(root.querySelector('.details').textContent).not.toContain('u2');
+
+		await click(root.querySelector('button.danger'));
+
+		expect(sentBodies(fetchMock, 'DELETE', '/users/u2')).toEqual([null]);
+		expect(location.hash).toBe('#/users');
 	});
 
 	it('refuses the SUPER_ADMIN', async () => {
