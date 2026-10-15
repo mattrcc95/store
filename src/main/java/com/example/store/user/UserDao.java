@@ -32,6 +32,10 @@ public class UserDao {
 		return repository.existsById(id);
 	}
 
+	public boolean existsByUsername(String username) {
+		return repository.existsByUsername(username);
+	}
+
 	public void deleteById(UUID id) {
 		repository.deleteById(id);
 	}

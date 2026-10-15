@@ -14,7 +14,9 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import tools.jackson.databind.exc.InvalidNullException;
 
+import com.example.store.user.InvalidPasswordException;
 import com.example.store.user.UserNotFoundException;
+import com.example.store.user.UsernameAlreadyTakenException;
 
 // Turns exceptions into RFC 9457 problem+json responses.
 @RestControllerAdvice
@@ -55,6 +57,16 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(UserNotFoundException.class)
 	ProblemDetail handleNotFound(UserNotFoundException ex) {
 		return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+	}
+
+	@ExceptionHandler(UsernameAlreadyTakenException.class)
+	ProblemDetail handleUsernameTaken(UsernameAlreadyTakenException ex) {
+		return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+	}
+
+	@ExceptionHandler(InvalidPasswordException.class)
+	ProblemDetail handleInvalidPassword(InvalidPasswordException ex) {
+		return validationProblem(Map.of("password", ex.getMessage()));
 	}
 
 	private static String messageFor(FieldError error) {

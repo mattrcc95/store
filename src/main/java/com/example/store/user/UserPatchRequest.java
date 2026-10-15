@@ -15,6 +15,12 @@ public class UserPatchRequest {
 	@JsonSetter(nulls = Nulls.FAIL)
 	private String surname;
 
+	@JsonSetter(nulls = Nulls.FAIL)
+	private String username;
+
+	@JsonSetter(nulls = Nulls.FAIL)
+	private String password;
+
 	public String name() {
 		return name;
 	}
@@ -29,6 +35,22 @@ public class UserPatchRequest {
 
 	public void setSurname(String surname) {
 		this.surname = surname;
+	}
+
+	public String username() {
+		return username;
+	}
+
+	public void setUsername(String username) {
+		this.username = username;
+	}
+
+	public String password() {
+		return password;
+	}
+
+	public void setPassword(String password) {
+		this.password = password;
 	}
 
 }
