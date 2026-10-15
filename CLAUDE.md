@@ -7,7 +7,7 @@ This file is loaded automatically at the start of every Claude Code session in t
 - `backend/` — Spring Boot API (everything below in *Project*, *Infrastructure*, *Domain* is relative to `backend/`). Docs: `backend/README.md`.
 - `frontend/` — two browser apps + shared code (see *Frontend*). Docs: root `README.md`.
 - `.run/` — shared IntelliJ run configs: **Backend (local)** (Maven via wrapper, working dir `backend/`), **Frontend client (dev)**, **Frontend master console (dev)** (npm), **Store (all)** (compound of the three). IntelliJ opens `store/` as the project; the Maven project is `backend/pom.xml`.
-- `.github/workflows/ci.yml` — jobs `Backend build` → `Backend test` (working dir `backend/`) and `Frontend build` (`npm ci && npm run build` in `frontend/`).
+- `.github/workflows/ci.yml` — 4 jobs, two parallel chains, each test job `needs` only its own build: `backend-build` → `backend-test` (working dir `backend/`), `frontend-build` (`npm ci && npm run build`) → `frontend-test` (`npm ci && npm test`) in `frontend/`.
 
 ## Project (backend)
 - Spring Boot **4.1.1** app, Java **17**, Maven (use the wrapper: `./mvnw` / `mvnw.cmd`, from `backend/`)
@@ -20,7 +20,8 @@ This file is loaded automatically at the start of every Claude Code session in t
 - `frontend/` is one npm project (`package.json`: `dev:client` → :5173, `dev:console` → :5174, `build` → `frontend/dist/{client,master-console}`). Deps: **Preact 11** + **Vite 8** only (JSX via Vite's built-in Oxc: `oxc.jsx.importSource = 'preact'` in `vite.app.js`, no plugin). Node 24 installed.
 - `client/` = ADMIN + REGULAR app, `master-console/` = SUPER_ADMIN app; each refuses the other roles at login (UI convenience — the backend enforces everything). `shared/`: `api.js` (fetch, `ApiError` from ProblemDetail, token in sessionStorage, auto-logout on expiry/401), `hooks.js` (hash routing, `useLoad`, `useSubmit`), `ui.jsx` (login, shell, profile, user table/page, create-user form), `style.css`.
 - Apps call the backend directly (`VITE_API_URL`, default `http://localhost:8080`) → exercises CORS. Forms do no client-side validation on purpose: backend messages are shown as is.
-- Testing: browser walkthroughs via the Claude-in-Chrome extension (user was told to leave the window open). Use condition-based waits, override `window.confirm`; don't put "password"/"token" in result keys (redacted).
+- Tests: `npm test` = Vitest 5 + happy-dom (`vitest.config.js`), fake backend via `test/helpers.js` (`fakeBackend`, `fakeJwt`, `loginResponse`, `problem`, `sentBodies`, `mount`/`fill`/`submit`/`click`/`goTo`/`settle`), cleanup in `test/setup.js`; rendering with `preact/test-utils` `act` (no Testing Library). Each app = `src/App.jsx` (exported `App`, tested by `App.test.jsx`) + `src/main.jsx` (render only). 33 tests.
+- Manual testing: browser walkthroughs via the Claude-in-Chrome extension (user was told to leave the window open). Use condition-based waits, override `window.confirm`; don't put "password"/"token" in result keys (redacted).
 
 ## Infrastructure (local dev)
 - Containerized with **Docker Compose** (`backend/compose.yaml`, with `name: store` so containers/volume keep the `store_` prefix regardless of folder name). Plan: add RabbitMQ, Elasticsearch and other services there as needed, one file for the whole stack.
@@ -83,8 +84,9 @@ This file is loaded automatically at the start of every Claude Code session in t
 - 2026-10-15 — Added shared IntelliJ run configuration `.run/Store (local).run.xml` (Maven, via wrapper: `spring-boot:run -Dspring-boot.run.profiles=local`); user confirmed it works.
 - 2026-10-15 — `jwt-auth` merged into `main` by the user (PR #2).
 - 2026-10-15 — Branch `frontend`: repo reorganized into `backend/` + `frontend/` (history kept, local DB kept via compose `name: store`); Preact + Vite apps `client` and `master-console` with `shared/`; CI + run configs updated; backend 60 tests pass from `backend/`. Browser walkthrough of both apps passed (all role flows); it found and fixed a hash-routing bug (route read before post-login `navigate`). UX: users opened from an organization page route under it (`#/organizations/<id>/users/<id>`), friendly last-ADMIN message.
+- 2026-10-15 — On `frontend`: CI split into 4 jobs (backend/frontend build → test, parallel chains); added frontend test suite (Vitest + happy-dom, 33 tests, mutation-checked); apps split into `App.jsx` + `main.jsx`.
 
 ## Next steps
 - Open the PR `frontend` → `main` (CI runs on it), merge
-- Out of scope so far: refresh tokens, login rate limiting (top remaining security item), pagination, frontend automated tests
+- Out of scope so far: refresh tokens, login rate limiting (top remaining security item), pagination
 - Define further entities/endpoints for the store

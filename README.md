@@ -100,22 +100,39 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 
 ```
 frontend/
-├── package.json        scripts: dev:client, dev:console, build
+├── package.json        scripts: dev:client, dev:console, build, test
 ├── vite.app.js         Vite setup shared by both apps (Preact JSX, ports, output)
+├── vitest.config.js    test setup (happy-dom, same JSX setup)
 ├── shared/
 │   ├── api.js          fetch wrapper, ProblemDetail errors, login/logout, token expiry
 │   ├── hooks.js        session, hash routing, data loading, form submission
 │   ├── ui.jsx          login, layout, profile, user list/detail, create-user form
-│   └── style.css
-├── client/             index.html, vite.config.js, src/main.jsx
-└── master-console/     index.html, vite.config.js, src/main.jsx
+│   ├── style.css
+│   └── *.test.js(x)    tests of the API client/session and the shared components
+├── client/             index.html, vite.config.js, src/App.jsx (+ App.test.jsx), src/main.jsx
+├── master-console/     same structure
+└── test/               test helpers (fake backend, fake JWT, render/type/click) and per-test cleanup
 ```
 
 `npm run build` writes the two static sites to `frontend/dist/client` and `frontend/dist/master-console`.
 
+### Frontend tests
+
+`npm test` runs [Vitest](https://vitest.dev) in a simulated browser ([happy-dom](https://github.com/capricorn86/happy-dom)) with a **fake backend**, so no server is needed. Components are rendered with Preact's own `preact/test-utils`. The tests cover:
+
+- **API client and session:** ProblemDetail errors, unreachable backend, refusing the wrong role at login, logout on 401 and when the token expires.
+- **Shared components:** only changed profile fields are sent, mismatched passwords are caught, backend field errors are shown, a password change logs out, the SUPER_ADMIN username is locked, the last-ADMIN explanation.
+- **Each app's role-based screens:**
+  - REGULAR sees only the profile, ADMIN the users of their organization, and each app refuses the other roles;
+  - organization counts, create, ADMIN creation, delete only after typing the name, user filter, no self-delete.
+
+`main.jsx` only renders `App.jsx` into the page, so the tests can import `App` without starting the app.
+
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests into `main` and on pushes to `main`:
+GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests into `main` and on pushes to `main`. It has four jobs in two independent chains that run in parallel. Each test job starts as soon as its own build has passed, without waiting for the other side:
 
-- **Backend:** build, then all tests (Testcontainers Postgres).
-- **Frontend:** `npm ci` and the production build of both apps.
+```
+Backend build  ──▶  Backend test    (./mvnw package -DskipTests, then ./mvnw test with Testcontainers Postgres)
+Frontend build ──▶  Frontend test   (npm ci + npm run build, then npm test)
+```

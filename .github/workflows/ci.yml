@@ -15,8 +15,11 @@ concurrency:
 permissions:
   contents: read
 
+# Two independent chains running in parallel; each test job waits only for its own build:
+#   backend-build  -> backend-test
+#   frontend-build -> frontend-test
 jobs:
-  build:
+  backend-build:
     name: Backend build
     runs-on: ubuntu-latest
     defaults:
@@ -35,9 +38,9 @@ jobs:
       - name: Compile and package (tests compiled, not run)
         run: ./mvnw -B package -DskipTests
 
-  test:
+  backend-test:
     name: Backend test
-    needs: build
+    needs: backend-build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -60,10 +63,10 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
+          name: backend-test-reports
           path: backend/target/surefire-reports/
 
-  frontend:
+  frontend-build:
     name: Frontend build
     runs-on: ubuntu-latest
     defaults:
@@ -83,3 +86,26 @@ jobs:
 
       - name: Build both apps
         run: npm run build
+
+  frontend-test:
+    name: Frontend test
+    needs: frontend-build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Vitest in a simulated browser (happy-dom); the backend is faked, no services needed.
+      - name: Run all tests
+        run: npm test
