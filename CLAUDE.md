@@ -48,6 +48,9 @@ This file is loaded automatically at the start of every Claude Code session in t
 - 2026-10-15 — Added GitHub Actions CI (`.github/workflows/ci.yml`): job `build` (`mvnw package -DskipTests`) → job `test` (`mvnw test`, needs build; Testcontainers uses the runner's Docker). JDK 17 Temurin, Maven cache. Triggers: push to `main`, `pull_request` into `main`, manual. Set `mvnw` executable bit in git (`git update-index --chmod=+x`).
 - 2026-10-15 — Branch `flyway-migrations`: introduced Flyway (`spring-boot-starter-flyway` + `flyway-database-postgresql`), `V1__create_users.sql` = current `users` table, `ddl-auto=validate`. Local dev DB baselined at V1 (data kept).
 
+- 2026-10-15 — Username/password work dropped for now (branch `jwt-auth` deleted); the code was parked in `git stash` ("username/password WIP ...") for later JWT work. If it comes back, it needs a `V2` migration (add nullable → backfill → NOT NULL + unique). After deleting source files run `mvnw clean` — stale classes in `target/` break startup.
+
 ## Next steps
+- Push `flyway-migrations`, open PR, merge
 - User to review the User API and commit it
 - Define further entities/endpoints for the store
