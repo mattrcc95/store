@@ -1,0 +1,396 @@
+# Store
+
+Backend of a multi-organization store, built with Spring Boot. This first part covers **who can use the system and what they can do**: users, organizations, login with stateless JWT tokens, and role-based permissions.
+
+- [Tech stack](#tech-stack)
+- [Running locally](#running-locally)
+- [Concepts](#concepts): organizations, users and roles
+- [Permissions](#permissions)
+- [Authentication (JWT)](#authentication-jwt)
+- [API reference](#api-reference)
+- [Errors](#errors)
+- [Database](#database)
+- [Project structure](#project-structure)
+- [Tests](#tests)
+- [Known limitations](#known-limitations)
+
+---
+
+## Tech stack
+
+| | |
+|---|---|
+| Language / framework | Java 17, Spring Boot 4.1 (Web MVC, Data JPA, Validation) |
+| Security | Spring Security 7 + OAuth2 Resource Server (JWT, HS256, Nimbus) |
+| Database | PostgreSQL 17; schema managed by Flyway; Hibernate only validates it |
+| Local infra | Docker Compose (`compose.yaml`), started automatically by `spring-boot-docker-compose` |
+| Tests | JUnit 5, MockMvc, Testcontainers (throwaway Postgres) |
+| CI | GitHub Actions: build, then test, on PRs into `main` and pushes to `main` |
+
+## Running locally
+
+Prerequisites: JDK 17 and Docker Desktop running.
+
+1. Create `src/main/resources/application-local.properties`. This file is **git-ignored and must never be committed**:
+
+   ```properties
+   # >= 32 characters, e.g. the output of: openssl rand -base64 48
+   store.jwt.secret=<random secret>
+
+   # Only used to create the SUPER_ADMIN on first start (see "Bootstrap")
+   store.super-admin.password=<your password>
+   store.super-admin.name=<name>
+   store.super-admin.surname=<surname>
+
+   # Password of all the sample users created by the dev seeder
+   store.dev-seed.password=store-dev-password
+
+   # Browser front-ends allowed to call the API from another origin (CORS)
+   store.security.cors-allowed-origins=http://localhost:3000,http://localhost:5173
+   ```
+
+2. Start the app with the `local` profile:
+
+   ```bash
+   ./mvnw spring-boot:run -Dspring-boot.run.profiles=local      # Windows: mvnw.cmd ...
+   ```
+
+   This starts the Postgres container, runs the Flyway migrations, creates the SUPER_ADMIN, seeds the sample data and listens on `http://localhost:8080`.
+
+3. Log in and call the API:
+
+   ```bash
+   TOKEN=$(curl -s -X POST localhost:8080/auth/login -H 'Content-Type: application/json' \
+     -d '{"username":"olivia.bennett","password":"store-dev-password"}' | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
+   curl -s localhost:8080/users/me -H "Authorization: Bearer $TOKEN"
+   ```
+
+Useful commands:
+
+- `docker compose down -v` wipes the database. The next start recreates and reseeds everything.
+- `./mvnw test` runs the tests. Docker must be running.
+
+### Configuration
+
+| Property | Env var | Default | Notes |
+|---|---|---|---|
+| `store.jwt.secret` | `STORE_JWT_SECRET` | none | **Required**, at least 32 characters. Changing it invalidates every token. |
+| `store.jwt.ttl` | | `1h` | Token lifetime |
+| `store.jwt.issuer` | | `store` | `iss` claim, checked on every request |
+| `store.super-admin.username` | | `m.ricci` | The one SUPER_ADMIN |
+| `store.super-admin.password` / `.name` / `.surname` | `STORE_SUPER_ADMIN_PASSWORD` / `_NAME` / `_SURNAME` | none | Required only while the SUPER_ADMIN doesn't exist yet |
+| `store.dev-seed.password` | | none | `local` profile only |
+| `store.security.cors-allowed-origins` | `STORE_CORS_ALLOWED_ORIGINS` | empty | Comma-separated browser origins allowed to call the API (see [CORS](#cors)) |
+| `store.security.require-https` | `STORE_REQUIRE_HTTPS` | `false` | **Set to `true` in every real deployment** (see [HTTPS](#https)) |
+
+The app **refuses to start** if the JWT secret is missing or too short, or if the SUPER_ADMIN has to be created but its password, name or surname is missing.
+
+## Concepts
+
+### Organizations
+
+An organization is a group of users, for example a shop or a company using the store. It has an `id` (UUID) and a unique `name`.
+
+- Only the SUPER_ADMIN creates, renames and deletes organizations.
+- A new organization starts empty. The SUPER_ADMIN then gives it its first ADMIN.
+- Once it has an ADMIN, an organization **always keeps at least one**. Deleting the last ADMIN is refused (409). The only way to remove it is deleting the whole organization.
+- **Deleting an organization deletes all of its users** (ADMINs and REGULARs) in the same transaction. Their tokens stop working immediately.
+- An organization may contain only ADMINs. There is no minimum number of REGULARs.
+
+### Users and roles
+
+Every user has `name`, `surname`, a unique `username`, a BCrypt-hashed password and exactly one role.
+
+**Usernames are case-insensitive.** They are stored trimmed and lower-cased (`" Olivia.Bennett "` becomes `olivia.bennett`), and every lookup, login included, is normalized the same way. So `Olivia.Bennett` and `olivia.bennett` are the same username: a second one is refused with 409. The database backs this up with a unique index on `lower(username)`. Passwords stay case-sensitive.
+
+Roles:
+
+| Role | Organization | Who creates it | Purpose |
+|---|---|---|---|
+| `SUPER_ADMIN` | none (above all organizations) | the application, at startup | Owner of the store: manages organizations and their users |
+| `ADMIN` | exactly one | the SUPER_ADMIN | Manages the REGULAR users of their organization |
+| `REGULAR` | exactly one | an ADMIN of the same organization | Uses the store |
+
+Invariants enforced by the **database**, not only by code:
+
+- There is at most one SUPER_ADMIN (partial unique index).
+- The SUPER_ADMIN has no organization, and every other user has one (CHECK constraint).
+- `role` is one of the three values (CHECK constraint).
+- An organization with users can't be deleted behind the application's back (foreign key `ON DELETE RESTRICT`).
+
+Rules enforced by the application:
+
+- A user's **role and organization never change** after creation. There is no endpoint for that, and sending those fields gets a 400.
+- **Nobody modifies another user.** Everyone edits only their own profile through `/users/me`.
+- The SUPER_ADMIN's username can't be changed.
+
+### Bootstrap: the SUPER_ADMIN
+
+`SuperAdminInitializer` runs at every startup:
+
+| Situation | What happens |
+|---|---|
+| No SUPER_ADMIN in the DB | Creates `m.ricci` from the configured password, name and surname. Fails startup if any of them is missing. |
+| `m.ricci` exists as SUPER_ADMIN | Nothing. A password changed later through the API is **not** overwritten. |
+| The SUPER_ADMIN has a different username, or `m.ricci` is a normal user | Startup fails with an explanation |
+
+### Sample data (local profile only)
+
+With the `local` profile, `DevDataSeeder` fills an **empty** database (no organizations). It never runs in tests, CI or production.
+
+- It creates `organization_1` … `organization_5`, each with 1 ADMIN and 3 REGULARs.
+- Usernames are `firstname.lastname`, and every sample user has the password `store.dev-seed.password`.
+
+| Organization | ADMIN | REGULARs |
+|---|---|---|
+| organization_1 | olivia.bennett | james.carter, emily.hughes, daniel.foster |
+| organization_2 | william.hayes | sophie.turner, henry.walsh, grace.mitchell |
+| organization_3 | charlotte.reed | thomas.barker, lucy.palmer, jack.spencer |
+| organization_4 | george.ellis | amelia.clarke, oliver.grant, hannah.price |
+| organization_5 | isabella.morgan | samuel.brooks, chloe.ward, benjamin.shaw |
+
+## Permissions
+
+| Endpoint | SUPER_ADMIN | ADMIN | REGULAR |
+|---|---|---|---|
+| `POST /auth/login` | ✅ | ✅ | ✅ |
+| `GET /users/me` | ✅ | ✅ | ✅ |
+| `PATCH /users/me` | name, surname, password | name, surname, username, password | same as ADMIN |
+| `POST /users` | creates an **ADMIN** in the `organizationId` given | creates a **REGULAR** in **own** organization | 403 |
+| `GET /users` | everybody (optional `?organizationId=`) | REGULARs of own organization | 403 |
+| `GET /users/{id}` | anybody | REGULARs of own organization | 403 |
+| `DELETE /users/{id}` | anybody except self and the last ADMIN of an organization | REGULARs of own organization | 403 |
+| `/organizations/**` (all methods) | ✅ | 403 | 403 |
+
+Permissions are checked in two layers:
+
+1. **By role** (`SecurityConfig`): can this role call this endpoint at all? If not, the answer is **403**.
+2. **By target** (`UserAccessPolicy` + `UserService`): can this caller act on *this* user? If not, the answer is **404, not 403**. To an ADMIN, a user of another organization looks exactly like a user that doesn't exist, so ids can't be probed across organizations.
+
+## Authentication (JWT)
+
+Authentication is **stateless**: there is no server-side session. After logging in, the client sends a signed token with every request.
+
+```
+Client                                   Server
+  |  POST /auth/login {username,password}  |
+  |--------------------------------------->|  look up user, check password (BCrypt)
+  |  200 {accessToken, "Bearer", 3600}     |  sign a JWT (HS256, 1h)
+  |<---------------------------------------|
+  |                                        |
+  |  GET /users/me                         |
+  |  Authorization: Bearer <accessToken>   |  1. check signature, expiry, issuer
+  |--------------------------------------->|  2. reload user from DB (exists? version matches?)
+  |  200 {...}                             |  3. role + organization taken from the DB
+  |<---------------------------------------|
+```
+
+### Login
+
+`POST /auth/login` with `{"username": "...", "password": "..."}`:
+
+- **200** `{"accessToken": "<jwt>", "tokenType": "Bearer", "expiresIn": 3600}`
+- **401** `Invalid username or password`. The answer is identical for an unknown username and a wrong password. An unknown username also runs a dummy BCrypt check, so response times don't reveal which usernames exist.
+- Users created before passwords existed (migration V2) have a placeholder hash that matches nothing, so they can't log in.
+
+### The token
+
+A JWT signed with HMAC-SHA256, using the server's secret:
+
+```json
+{
+  "iss": "store",
+  "sub": "8f2c…-user-id",
+  "username": "olivia.bennett",
+  "role": "ADMIN",
+  "organizationId": "8326…-org-id",
+  "ver": 0,
+  "iat": 1792080000,
+  "exp": 1792083600
+}
+```
+
+- `sub` is the user **id**, which never changes. Usernames can change.
+- `username`, `role` and `organizationId` are **for the client's convenience only**. The server never trusts them (see below).
+- `ver` is the user's `token_version` at login time.
+
+### What happens on every request
+
+1. Spring Security checks the signature, accepting only HS256 with the server key. It then checks `exp` (required, no clock tolerance) and `iss`. Any failure gives a **401**.
+2. `UserJwtAuthenticationConverter` loads the user by `sub` from the database:
+   - If the user no longer exists, the answer is **401**. Deleting a user, or their organization, therefore **cuts them off immediately**, not when the token expires.
+   - If `ver` ≠ the user's current `token_version`, the answer is **401**: the token was revoked.
+   - The request's identity (role, organization) comes from the **database row**, so a stale claim can never grant access.
+
+   The price is one primary-key lookup per request.
+
+### Logout and revocation
+
+- **Password change = logout everywhere.** `PATCH /users/me` with a new password increments `token_version`. Every token of that user, including the one used for the request, stops working, and the user must log in again.
+- Changing name, surname or username does **not** invalidate tokens.
+- There is no logout endpoint. A client logs out by discarding its token, which otherwise expires after 1 hour.
+- There are no refresh tokens: when the token expires, the client logs in again.
+
+### Passwords
+
+Passwords are hashed with BCrypt through Spring's delegating encoder, stored as `{bcrypt}$2a$...`, so the algorithm can be upgraded later. They are never returned by the API.
+
+Password policy, applied to every **new** password (user creation, `PATCH /users/me`, SUPER_ADMIN bootstrap, sample data):
+
+- at least **8 characters**;
+- at most **72 bytes** in UTF-8, which is BCrypt's limit.
+
+Violations get a 400 (`errors.password`). Login doesn't apply the policy: a too-long password there is simply a 401. Passwords set before the policy existed keep working until they are changed.
+
+### HTTPS
+
+A token is a bearer credential: anyone who sees it can use it until it expires. Real deployments must serve the API over HTTPS only:
+
+- **`store.security.require-https=true`** redirects any plain-HTTP request to HTTPS. It is off by default only so that local development works on `http://localhost`.
+- **Behind a TLS-terminating proxy or load balancer**, `server.forward-headers-strategy=native` makes Tomcat trust the proxy's `X-Forwarded-Proto`/`X-Forwarded-For`. It only accepts them from internal/private addresses, so the app knows the original request was HTTPS.
+- HTTPS responses carry `Strict-Transport-Security` (HSTS), which tells browsers to never use plain HTTP for this host again.
+
+### CORS
+
+A browser front-end served from another origin (e.g. `https://shop.example.com` calling `https://api.example.com`) is only allowed to call the API if its origin is listed in `store.security.cors-allowed-origins`. The default list is empty, so no cross-origin browser access is allowed.
+
+- **Allowed:** methods `GET`, `POST`, `PATCH`, `DELETE`; request headers `Authorization` and `Content-Type`.
+- **Exposed to the browser:** `Location` and `WWW-Authenticate`.
+- **Preflight** (`OPTIONS`) requests are answered without a token and cached for 1 hour.
+- **No credentials mode:** the token travels in the `Authorization` header, never in cookies.
+- **Requests from any other origin** get a 403.
+- **Local profile:** allows `http://localhost:3000` and `http://localhost:5173` (typical React/Vite dev servers).
+
+## API reference
+
+All request and response bodies are JSON. Every endpoint except login requires `Authorization: Bearer <token>`.
+
+**Request bodies are strict.** An unknown field (for example `role`) gets a 400 instead of being silently ignored.
+
+### Auth
+
+| Method & path | Body | Success |
+|---|---|---|
+| `POST /auth/login` | `{username, password}` | 200 `TokenResponse` |
+
+### Users
+
+`UserResponse`:
+
+```json
+{ "id": "…", "name": "Olivia", "surname": "Bennett", "username": "olivia.bennett",
+  "role": "ADMIN", "organization": { "id": "…", "name": "organization_1" } }
+```
+
+`organization` is `null` for the SUPER_ADMIN.
+
+| Method & path | Body | Success | Notable errors |
+|---|---|---|---|
+| `GET /users/me` | | 200 `UserResponse` | |
+| `PATCH /users/me` | any of `{name, surname, username, password}` | 200 `UserResponse` | 400 null/blank/unknown field · 403 SUPER_ADMIN username · 409 username taken |
+| `POST /users` | `{name, surname, username, password, organizationId?}` | 201 `UserResponse` + `Location` | 400 missing/blank field or wrong `organizationId` usage · 404 organization · 409 username taken |
+| `GET /users[?organizationId=]` | | 200 `UserResponse[]`, sorted by username | |
+| `GET /users/{id}` | | 200 `UserResponse` | 404 not found or not visible · 400 malformed UUID |
+| `DELETE /users/{id}` | | 204 | 403 self · 404 not found or not visible · 409 last ADMIN |
+
+`PATCH` is a partial update. Fields left out stay unchanged. An explicit `null` or a blank value gets a 400.
+
+### Organizations (SUPER_ADMIN only)
+
+`OrganizationResponse` is `{ "id": "…", "name": "organization_1" }`.
+
+| Method & path | Body | Success | Notable errors |
+|---|---|---|---|
+| `POST /organizations` | `{name}` | 201 + `Location` | 400 blank or longer than 100 · 409 name taken |
+| `GET /organizations` | | 200, sorted by name | |
+| `GET /organizations/{id}` | | 200 | 404 |
+| `PATCH /organizations/{id}` | `{name}` | 200 (rename) | 404 · 409 name taken |
+| `DELETE /organizations/{id}` | | 204: the organization **and all its users** are deleted | 404 |
+
+## Errors
+
+Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json` body:
+
+```json
+{ "type": "about:blank", "title": "Conflict", "status": 409,
+  "detail": "Username 'olivia.bennett' is already taken", "instance": "/users" }
+```
+
+Validation errors (400) add an `errors` map with fixed English messages, independent of the server's locale:
+
+```json
+{ "status": 400, "detail": "Validation failed",
+  "errors": { "password": "it must not be blank", "role": "it is not a recognized field" } }
+```
+
+| Status | When |
+|---|---|
+| 400 | Invalid body, unknown field, malformed UUID |
+| 401 | Bad credentials at login. Also a missing, malformed, expired, foreign or revoked token, or a deleted user; these carry a `WWW-Authenticate: Bearer` header. |
+| 403 | The role may not use this endpoint, the action is forbidden (delete yourself, change the SUPER_ADMIN username), or a browser request comes from an origin not allowed by CORS |
+| 404 | Missing, or outside the caller's reach |
+| 409 | Duplicate username or organization name, last ADMIN of an organization, or a concurrent change that hit a DB constraint |
+
+## Database
+
+The schema is owned by **Flyway** (`src/main/resources/db/migration`). Hibernate runs with `ddl-auto=validate`, so the app won't start if the entities and the tables disagree.
+
+| Migration | Content |
+|---|---|
+| `V1__create_users.sql` | `users(id, name, surname)` |
+| `V2__add_username_and_password.sql` | `username` (unique) and `password_hash`. Existing rows get a generated username and an unusable placeholder password. |
+| `V3__add_roles_and_organizations.sql` | `organizations` table; `role`, `organization_id`, `token_version` on users; the constraints listed under [Concepts](#users-and-roles). Existing rows become REGULARs of an `unassigned` organization. |
+| `V4__case_insensitive_usernames.sql` | Lower-cases and trims existing usernames, and adds a unique index on `lower(username)`. If two existing usernames differed only by case, the migration fails and has to be resolved by hand. |
+
+Rules: every entity change needs a new `V<n>__*.sql`, and a migration that was already applied is never edited.
+
+## Project structure
+
+```
+src/main/java/com/example/store
+├── auth/           login, token issuing & verification, security rules
+│   ├── SecurityConfig                  filter chain, role gates, JWT encoder/decoder, password encoder
+│   ├── UserJwtAuthenticationConverter  per-request user reload, revocation check
+│   ├── AuthController / AuthService    POST /auth/login
+│   ├── TokenService                    builds and signs the JWT
+│   └── AuthenticatedUser               the caller, injected with @AuthenticationPrincipal
+├── user/           users: controller → service → dao → repository
+│   ├── UserAccessPolicy                who can see / delete whom
+│   └── PasswordHasher                  BCrypt rules (72 bytes, constant-time login)
+├── organization/   organizations: controller → service → dao → repository
+├── bootstrap/      SuperAdminInitializer (always), DevDataSeeder (local profile)
+└── common/         ApiException + ApiExceptionHandler (ProblemDetail errors)
+```
+
+Each feature package is layered as Controller → Service → Dao → Repository. Only the Dao talks to the Spring Data repository.
+
+## Tests
+
+- Run them with `./mvnw test`. Docker is required, because each run starts a throwaway `postgres:17` container through Testcontainers.
+- Integration tests extend `IntegrationTestSupport`:
+  - full application, MockMvc with the real security filters, and the `test` profile (`src/test/resources/application-test.properties`);
+  - the database is reset to just the SUPER_ADMIN before each test;
+  - `bearer(user)` returns a real signed token.
+
+| Test class | Covers |
+|---|---|
+| `AuthControllerTests` | Login; token contents; malformed, tampered, foreign-key, expired, wrong-issuer and no-expiry tokens; deleted user cut-off; revocation on password change |
+| `UserControllerTests` | The full role × endpoint matrix for users: cross-organization 404s, last-ADMIN 409, validation |
+| `OrganizationControllerTests` | Organization CRUD, cascade delete of users, SUPER_ADMIN-only access |
+| `UserAccessPolicyTests` | Unit tests of the per-target rules |
+| `SuperAdminInitializerTests` | Bootstrap: creation, idempotency, inconsistent states |
+| `DevDataSeederTests` | Sample data shape and idempotency |
+| `CorsTests` | Preflight and actual requests from allowed and foreign origins |
+| `HttpsRequirementTests` | With `require-https=true`: HTTP redirected, HTTPS served with HSTS. Runs in its own Spring context. |
+
+## Known limitations
+
+These are deliberately out of scope for now:
+
+- No refresh tokens. A client logs in again every hour.
+- No rate limiting or lockout on `POST /auth/login`.
+- No pagination on `GET /users` and `GET /organizations`.
+- Organization names are case-sensitive (`Organization_1` ≠ `organization_1`). Usernames are not.
+- Usernames have no format rules beyond being non-blank. Any characters are accepted after trimming and lower-casing.
+- The password policy is length only. There is no check against common or breached passwords.
+- The SUPER_ADMIN "master console" UI does not exist yet. The API it needs is already there.
