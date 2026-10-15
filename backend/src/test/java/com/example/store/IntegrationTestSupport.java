@@ -13,12 +13,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import com.example.store.auth.TokenService;
-import com.example.store.organization.Organization;
-import com.example.store.organization.OrganizationRepository;
-import com.example.store.user.Role;
-import com.example.store.user.User;
-import com.example.store.user.UserRepository;
+import com.example.store.identity.auth.TokenService;
+import com.example.store.identity.organization.Organization;
+import com.example.store.identity.organization.OrganizationRepository;
+import com.example.store.identity.user.Role;
+import com.example.store.identity.user.User;
+import com.example.store.identity.user.UserRepository;
 
 // Base class of the integration tests: the full application against a Testcontainers Postgres, MockMvc
 // (security filters included) and the "test" profile (src/test/resources/application-test.properties).

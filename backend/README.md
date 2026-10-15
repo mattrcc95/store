@@ -191,7 +191,6 @@ Client                                   Server
 
 - **200** `{"accessToken": "<jwt>", "tokenType": "Bearer", "expiresIn": 3600}`
 - **401** `Invalid username or password`. The answer is identical for an unknown username and a wrong password. An unknown username also runs a dummy BCrypt check, so response times don't reveal which usernames exist.
-- Users created before passwords existed (migration V2) have a placeholder hash that matches nothing, so they can't log in.
 
 ### The token
 
@@ -335,34 +334,44 @@ Validation errors (400) add an `errors` map with fixed English messages, indepen
 
 The schema is owned by **Flyway** (`src/main/resources/db/migration`). Hibernate runs with `ddl-auto=validate`, so the app won't start if the entities and the tables disagree.
 
+One database, **one Postgres schema per module**, matching the Java packages:
+
+| Schema | Java package | Tables |
+|---|---|---|
+| `identity` | `com.example.store.identity` | `organizations`, `users` |
+| `sales` | `com.example.store.sales` (to come) | none yet |
+
+Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and SQL always qualifies tables (`identity.users`). Foreign keys across schemas are allowed. Flyway keeps a single history (`public.flyway_schema_history`) for the whole database.
+
 | Migration | Content |
 |---|---|
-| `V1__create_users.sql` | `users(id, name, surname)` |
-| `V2__add_username_and_password.sql` | `username` (unique) and `password_hash`. Existing rows get a generated username and an unusable placeholder password. |
-| `V3__add_roles_and_organizations.sql` | `organizations` table; `role`, `organization_id`, `token_version` on users; the constraints listed under [Concepts](#users-and-roles). Existing rows become REGULARs of an `unassigned` organization. |
-| `V4__case_insensitive_usernames.sql` | Lower-cases and trims existing usernames, and adds a unique index on `lower(username)`. If two existing usernames differed only by case, the migration fails and has to be resolved by hand. |
+| `V1__create_schemas.sql` | Schemas `identity` and `sales` |
+| `V2__create_organizations.sql` | `identity.organizations(id, name)`, name unique |
+| `V3__create_users.sql` | `identity.users` with all its columns and the constraints listed under [Concepts](#users-and-roles): role check, SUPER_ADMIN ⇔ no organization, at most one SUPER_ADMIN, FK to `organizations` (`ON DELETE RESTRICT`), unique `username` plus a unique index on `lower(username)` |
 
 Rules: every entity change needs a new `V<n>__*.sql`, and a migration that was already applied is never edited.
+V1–V3 replace the earlier history (done before any real deployment existed): a database migrated with the old scripts fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
 
 ## Project structure
 
 ```
 src/main/java/com/example/store
-├── auth/           login, token issuing & verification, security rules
-│   ├── SecurityConfig                  filter chain, role gates, JWT encoder/decoder, password encoder
-│   ├── UserJwtAuthenticationConverter  per-request user reload, revocation check
-│   ├── AuthController / AuthService    POST /auth/login
-│   ├── TokenService                    builds and signs the JWT
-│   └── AuthenticatedUser               the caller, injected with @AuthenticationPrincipal
-├── user/           users: controller → service → dao → repository
-│   ├── UserAccessPolicy                who can see / delete whom
-│   └── PasswordHasher                  BCrypt rules (72 bytes, constant-time login)
-├── organization/   organizations: controller → service → dao → repository
-├── bootstrap/      SuperAdminInitializer (always), DevDataSeeder (local profile)
-└── common/         ApiException + ApiExceptionHandler (ProblemDetail errors)
+├── identity/           module "identity" (DB schema identity): who you are and what you may do
+│   ├── auth/           login, token issuing & verification, security rules
+│   │   ├── SecurityConfig                  filter chain, role gates, JWT encoder/decoder, password encoder
+│   │   ├── UserJwtAuthenticationConverter  per-request user reload, revocation check
+│   │   ├── AuthController / AuthService    POST /auth/login
+│   │   ├── TokenService                    builds and signs the JWT
+│   │   └── AuthenticatedUser               the caller, injected with @AuthenticationPrincipal
+│   ├── user/           users: controller → service → dao → repository
+│   │   ├── UserAccessPolicy                who can see / delete whom
+│   │   └── PasswordHasher                  BCrypt rules (72 bytes, constant-time login)
+│   ├── organization/   organizations: controller → service → dao → repository
+│   └── bootstrap/      SuperAdminInitializer (always), DevDataSeeder (local profile)
+└── common/             shared by all modules: ApiException + ApiExceptionHandler (ProblemDetail errors)
 ```
 
-Each feature package is layered as Controller → Service → Dao → Repository. Only the Dao talks to the Spring Data repository.
+Each module is a top-level package with its own DB schema; each feature package inside it is layered as Controller → Service → Dao → Repository. Only the Dao talks to the Spring Data repository.
 
 ## Tests
 
