@@ -1,0 +1,19 @@
+{
+  "name": "store-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:client": "vite --config client/vite.config.js",
+    "dev:console": "vite --config master-console/vite.config.js",
+    "build": "vite build --config client/vite.config.js && vite build --config master-console/vite.config.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "preact": "^11.0.1"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.1",
+    "vite": "^8.3.4",
+    "vitest": "^5.0.5"
+  }
+}

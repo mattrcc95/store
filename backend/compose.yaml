@@ -1,3 +1,6 @@
+# Fixed project name: keeps the containers/volume ("store_postgres-data") independent of the folder name.
+name: store
+
 services:
   postgres:
     image: postgres:17

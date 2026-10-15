@@ -15,10 +15,59 @@ concurrency:
 permissions:
   contents: read
 
+# "changes" decides what to run, then two independent chains run in parallel; each test job waits only for
+# its own build:
+#   changes -> backend-build  -> backend-test     (if backend/ changed)
+#           -> frontend-build -> frontend-test    (if frontend/ changed)
+# A chain that isn't needed shows as "skipped", which also satisfies required status checks.
 jobs:
-  build:
-    name: Build
+  changes:
+    name: Detect changes
     runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # Compares with the PR's base, or with the previous tip of main on a push. Workflow changes, manual runs
+      # and an unknown base (new branch, force push) run everything.
+      - name: Compare with the base
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          run_all() {
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "Running both chains: $1" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          [ "$EVENT" = "workflow_dispatch" ] && run_all "manual run"
+          git cat-file -e "${BASE}^{commit}" 2>/dev/null || run_all "base commit '${BASE}' unknown"
+
+          changed=$(git diff --name-only "$BASE" HEAD)
+          printf 'Changed files:\n%s\n' "$changed"
+          grep -q '^\.github/workflows/' <<< "$changed" && run_all "the CI workflow changed"
+
+          backend=false; frontend=false
+          grep -q '^backend/' <<< "$changed" && backend=true
+          grep -q '^frontend/' <<< "$changed" && frontend=true
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          echo "Backend chain: $backend, frontend chain: $frontend" >> "$GITHUB_STEP_SUMMARY"
+
+  backend-build:
+    name: Backend build
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v5
 
@@ -27,14 +76,18 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+          cache-dependency-path: backend/pom.xml
 
       - name: Compile and package (tests compiled, not run)
         run: ./mvnw -B package -DskipTests
 
-  test:
-    name: Test
-    needs: build
+  backend-test:
+    name: Backend test
+    needs: backend-build
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v5
 
@@ -43,6 +96,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
+          cache-dependency-path: backend/pom.xml
 
       # Integration tests start postgres:17 via Testcontainers; Docker is preinstalled on ubuntu-latest.
       - name: Run all tests
@@ -52,5 +106,51 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
-          path: target/surefire-reports/
+          name: backend-test-reports
+          path: backend/target/surefire-reports/
+
+  frontend-build:
+    name: Frontend build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build both apps
+        run: npm run build
+
+  frontend-test:
+    name: Frontend test
+    needs: frontend-build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Vitest in a simulated browser (happy-dom); the backend is faked, no services needed.
+      - name: Run all tests
+        run: npm test

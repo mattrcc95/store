@@ -1,6 +1,6 @@
 HELP.md
 target/
-.mvn/wrapper/maven-wrapper.jar
+backend/.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
 
@@ -33,5 +33,10 @@ build/
 .vscode/
 
 ### Local scratch files (not committed) ###
-src/main/resources/sample-curls.txt
-src/main/resources/application-local.properties
+backend/src/main/resources/sample-curls.txt
+backend/src/main/resources/application-local.properties
+
+### Frontend ###
+node_modules/
+dist/
+frontend/**/.env.local
