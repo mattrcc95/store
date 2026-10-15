@@ -87,6 +87,6 @@ This file is loaded automatically at the start of every Claude Code session in t
 - 2026-10-15 — On `frontend`: CI split into 4 jobs (backend/frontend build → test, parallel chains); added frontend test suite (Vitest + happy-dom, 33 tests, mutation-checked); apps split into `App.jsx` + `main.jsx`.
 
 ## Next steps
-- Open the PR `frontend` → `main` (CI runs on it), merge
+- PR #3 `frontend` → `main` opened (4-job CI); merge when green
 - Out of scope so far: refresh tokens, login rate limiting (top remaining security item), pagination
 - Define further entities/endpoints for the store
