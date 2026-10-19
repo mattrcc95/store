@@ -19,6 +19,8 @@ import com.example.store.identity.organization.OrganizationRepository;
 import com.example.store.identity.user.Role;
 import com.example.store.identity.user.User;
 import com.example.store.identity.user.UserRepository;
+import com.example.store.sales.ArticleRepository;
+import com.example.store.sales.SaleRepository;
 
 // Base class of the integration tests: the full application against a Testcontainers Postgres, MockMvc
 // (security filters included) and the "test" profile (src/test/resources/application-test.properties).
@@ -49,6 +51,12 @@ public abstract class IntegrationTestSupport {
 	protected OrganizationRepository organizationRepository;
 
 	@Autowired
+	protected SaleRepository saleRepository;
+
+	@Autowired
+	protected ArticleRepository articleRepository;
+
+	@Autowired
 	protected PasswordEncoder passwordEncoder;
 
 	@Autowired
@@ -56,6 +64,8 @@ public abstract class IntegrationTestSupport {
 
 	@BeforeEach
 	void resetDatabase() {
+		saleRepository.deleteAllInBatch(); // lines go with their sale (ON DELETE CASCADE)
+		articleRepository.deleteAllInBatch();
 		userRepository.deleteAll(userRepository.findAll().stream()
 				.filter(user -> user.getRole() != Role.SUPER_ADMIN)
 				.toList());
