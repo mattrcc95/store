@@ -17,16 +17,16 @@ CREATE TABLE sales.sale (
 );
 
 -- Lines of a sale: each belongs to exactly one sale and sells exactly one article.
--- unit_price: the article price at sale time (later article price changes don't touch past sales).
--- total: unit_price * quantity, computed by the application (Line.setQuantity).
+-- price_at_sale_time: the article price at sale time (later article price changes don't touch past sales).
+-- total: price_at_sale_time * quantity, computed by the application (Line.setQuantity).
 CREATE TABLE sales.line (
-    line_id    uuid           NOT NULL,
-    sale_id    uuid           NOT NULL,
-    article_id uuid           NOT NULL,
-    position   integer        NOT NULL,
-    quantity   integer        NOT NULL,
-    unit_price numeric(12, 2) NOT NULL,
-    total      numeric(14, 2) NOT NULL,
+    line_id            uuid           NOT NULL,
+    sale_id            uuid           NOT NULL,
+    article_id         uuid           NOT NULL,
+    position           integer        NOT NULL,
+    quantity           integer        NOT NULL,
+    price_at_sale_time numeric(12, 2) NOT NULL,
+    total              numeric(14, 2) NOT NULL,
     CONSTRAINT line_pkey PRIMARY KEY (line_id),
     CONSTRAINT ck_line_quantity CHECK (quantity > 0),
     -- lines are part of their sale: deleting the sale deletes them

@@ -19,8 +19,8 @@ public class Line {
     @Column(nullable = false, name = "quantity")
     private Integer quantity;
 
-    @Column(nullable = false, name = "unit_price")
-    private BigDecimal unitPrice;
+    @Column(nullable = false, name = "price_at_sale_time")
+    private BigDecimal priceAtSaleTime;
 
     @Column(nullable = false, name = "total")
     private BigDecimal total;
@@ -40,7 +40,7 @@ public class Line {
     public Line(Integer position, Article article, Integer quantity) {
         this.position = position;
         this.article = article;
-        this.unitPrice = article.getPrice(); // price at sale time, unaffected by later article price changes
+        this.priceAtSaleTime = article.getPrice(); // price at sale time, unaffected by later article price changes
         setQuantity(quantity);
     }
 
@@ -56,8 +56,8 @@ public class Line {
         return quantity;
     }
 
-    public BigDecimal getUnitPrice() {
-        return unitPrice;
+    public BigDecimal getPriceAtSaleTime() {
+        return priceAtSaleTime;
     }
 
     public BigDecimal getTotal() {
@@ -66,7 +66,7 @@ public class Line {
 
     public void setQuantity(Integer quantity) {
         this.quantity = quantity;
-        this.total = unitPrice.multiply(BigDecimal.valueOf(quantity));
+        this.total = priceAtSaleTime.multiply(BigDecimal.valueOf(quantity));
     }
 
     public void setPosition(Integer position) {

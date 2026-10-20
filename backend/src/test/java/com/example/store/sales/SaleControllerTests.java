@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +49,7 @@ class SaleControllerTests extends IntegrationTestSupport {
 				.andExpect(jsonPath("$.lines[0].articleCode").value("PEN"))
 				.andExpect(jsonPath("$.lines[0].articleDescription").value("Blue pen"))
 				.andExpect(jsonPath("$.lines[0].quantity").value(3))
-				.andExpect(jsonPath("$.lines[0].unitPrice").value(2.5))
+				.andExpect(jsonPath("$.lines[0].priceAtSaleTime").value(2.5))
 				.andExpect(jsonPath("$.lines[0].total").value(7.5))
 				.andExpect(jsonPath("$.lines[1].position").value(2))
 				.andExpect(jsonPath("$.lines[1].articleCode").value("NOTEBOOK"));
@@ -64,7 +65,7 @@ class SaleControllerTests extends IntegrationTestSupport {
 
 		perform(regular, get("/sales/" + sale.getId()))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.lines[0].unitPrice").value(2.5))
+				.andExpect(jsonPath("$.lines[0].priceAtSaleTime").value(2.5))
 				.andExpect(jsonPath("$.lines[0].total").value(5.0));
 	}
 

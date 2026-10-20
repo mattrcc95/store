@@ -313,10 +313,10 @@ All request and response bodies are JSON. Every endpoint except login requires `
 ```json
 { "id": "…", "createdAt": "2026-10-19T10:15:30",
   "lines": [ { "id": "…", "position": 1, "articleId": "…", "articleCode": "PEN", "articleDescription": "Blue pen",
-               "quantity": 3, "unitPrice": 2.50, "total": 7.50 } ] }
+               "quantity": 3, "priceAtSaleTime": 2.50, "total": 7.50 } ] }
 ```
 
-`unitPrice` is the article price at the time of the sale; later price changes of the article don't affect it. `total` = `unitPrice` × `quantity`.
+`priceAtSaleTime` is the article price at the time of the sale; later price changes of the article don't affect it. `total` = `priceAtSaleTime` × `quantity`.
 
 | Method & path | Body | Success | Notable errors |
 |---|---|---|---|
@@ -364,7 +364,7 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | `V1__create_schemas.sql` | Schemas `identity` and `sales` |
 | `V2__create_organizations.sql` | `identity.organizations(id, name)`, name unique |
 | `V3__create_users.sql` | `identity.users` with all its columns and the constraints listed under [Concepts](#users-and-roles): role check, SUPER_ADMIN ⇔ no organization, at most one SUPER_ADMIN, FK to `organizations` (`ON DELETE RESTRICT`), unique `username` plus a unique index on `lower(username)` |
-| `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale`, `sales.line` (`quantity > 0`, `unit_price`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
+| `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale`, `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
 
 Rules: every entity change needs a new `V<n>__*.sql`, and a migration that was already applied is never edited.
 V1–V3 replace the earlier history (done before any real deployment existed): a database migrated with the old scripts fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
