@@ -64,7 +64,8 @@ public class Line {
         return total;
     }
 
-    public void setQuantity(Integer quantity) {
+    // Private: the sale header total (Sale.addLine) is computed from the line totals, so a line is fixed once created.
+    private void setQuantity(Integer quantity) {
         this.quantity = quantity;
         this.total = priceAtSaleTime.multiply(BigDecimal.valueOf(quantity));
     }

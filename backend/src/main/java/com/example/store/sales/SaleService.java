@@ -1,8 +1,12 @@
 package com.example.store.sales;
 
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,7 +16,8 @@ import com.example.store.identity.auth.AuthenticatedUser;
 import com.example.store.identity.organization.OrganizationDao;
 import com.example.store.identity.user.Role;
 
-// ADMINs and REGULARs see the sales of their own organization, the SUPER_ADMIN those of any organization.
+// ADMINs and REGULARs sell for and see the sales of their own organization; the SUPER_ADMIN sees those of any
+// organization but can't sell (SecurityConfig).
 @Service
 @Transactional(readOnly = true)
 public class SaleService {
@@ -21,11 +26,38 @@ public class SaleService {
 
 	private final SaleDao saleDao;
 
+	private final ArticleDao articleDao;
+
 	private final OrganizationDao organizationDao;
 
-	public SaleService(SaleDao saleDao, OrganizationDao organizationDao) {
+	public SaleService(SaleDao saleDao, ArticleDao articleDao, OrganizationDao organizationDao) {
 		this.saleDao = saleDao;
+		this.articleDao = articleDao;
 		this.organizationDao = organizationDao;
+	}
+
+	// Closes a sale: the caller's organization, the caller as seller, now as time; each line gets the article's
+	// current price, the header the summed total and the line count.
+	@Transactional
+	public SaleResponse create(AuthenticatedUser actor, SaleCreateRequest request) {
+		List<SaleLineRequest> lineRequests = request.lines();
+		// All the articles in one query.
+		Map<UUID, Article> articles = articleDao
+				.findAllById(lineRequests.stream().map(SaleLineRequest::articleId).distinct().toList())
+				.stream()
+				.collect(Collectors.toMap(Article::getId, Function.identity()));
+		// Truncated to the column precision (timestamp(6)), so the response shows what is stored.
+		LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+		Sale sale = new Sale(actor.organizationId(), actor.fullName(), now);
+		for (int i = 0; i < lineRequests.size(); i++) {
+			SaleLineRequest lineRequest = lineRequests.get(i);
+			Article article = articles.get(lineRequest.articleId());
+			if (article == null) {
+				throw ApiException.invalidField("lines[" + i + "].articleId", "no article has this id");
+			}
+			sale.addLine(new Line(i + 1, article, lineRequest.quantity()));
+		}
+		return SaleResponse.from(saleDao.save(sale));
 	}
 
 	public SaleResponse findById(AuthenticatedUser actor, UUID id) {
@@ -58,10 +90,7 @@ public class SaleService {
 		List<Sale> sales = saleDao.findChunk(scope, cursor, CHUNK_SIZE + 1);
 		boolean hasNext = sales.size() > CHUNK_SIZE;
 		List<Sale> chunk = sales.subList(0, Math.min(sales.size(), CHUNK_SIZE));
-		Map<UUID, SaleLineTotals> totals = saleDao.findLineTotals(chunk);
-		List<SaleSummaryResponse> items = chunk.stream()
-				.map(sale -> SaleSummaryResponse.from(sale, totals.get(sale.getId())))
-				.toList();
+		List<SaleSummaryResponse> items = chunk.stream().map(SaleSummaryResponse::from).toList();
 		String nextCursor = hasNext ? SaleCursor.after(chunk.get(chunk.size() - 1)).encode() : null;
 		return new SaleChunkResponse(items, nextCursor);
 	}

@@ -30,7 +30,8 @@ public class ApiExceptionHandler {
 	// (Hibernate Validator's default messages are localized). Unmapped constraints fall back to the default.
 	private static final Map<String, String> CONSTRAINT_MESSAGES = Map.of(
 			"NotNull", NOT_NULL_MESSAGE,
-			"NotBlank", "it must not be blank");
+			"NotBlank", "it must not be blank",
+			"NotEmpty", "it must not be empty");
 
 	@ExceptionHandler(ApiException.class)
 	ProblemDetail handleApi(ApiException ex) {

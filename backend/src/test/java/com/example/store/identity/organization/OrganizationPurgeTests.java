@@ -183,7 +183,7 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 	}
 
 	private Sale sale(Organization organization, Article article, int lines) {
-		Sale sale = new Sale(organization.getId(), LocalDateTime.now());
+		Sale sale = new Sale(organization.getId(), "Purge Tester", LocalDateTime.now());
 		for (int position = 1; position <= lines; position++) {
 			sale.addLine(new Line(position, article, 1));
 		}

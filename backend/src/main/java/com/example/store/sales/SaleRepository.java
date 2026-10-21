@@ -1,7 +1,6 @@
 package com.example.store.sales;
 
 import java.time.LocalDateTime;
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,14 +40,5 @@ public interface SaleRepository extends Repository<Sale, UUID> {
 				and s.createdAt <= :createdAt and (s.createdAt < :createdAt or s.id < :id)
 			order by s.createdAt desc, s.id desc""")
 	List<Sale> findPageAfter(UUID organizationId, LocalDateTime createdAt, UUID id, Limit limit);
-
-	// Number of lines and amount of each given sale, in one grouped query over the index on line.sale_id. Sales
-	// without lines are missing from the result.
-	@Query("""
-			select new com.example.store.sales.SaleLineTotals(l.sale.id, count(l), sum(l.total))
-			from Line l
-			where l.sale.id in :saleIds
-			group by l.sale.id""")
-	List<SaleLineTotals> findLineTotals(Collection<UUID> saleIds);
 
 }

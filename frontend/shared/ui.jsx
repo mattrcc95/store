@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { ApiError, api, claims, login, logout, takeLogoutNotice } from './api.js';
 import { navigate, useLoad, useSubmit } from './hooks.js';
@@ -74,6 +74,28 @@ export function ErrorBanner({ error }) {
 
 export function Banner({ kind = 'info', children }) {
 	return children ? <div class={`banner ${kind}`}>{children}</div> : null;
+}
+
+// A dialog over the page: closed by its × button, Escape or a click on the dimmed background.
+export function Modal({ title, onClose, wide = false, children }) {
+	useEffect(() => {
+		const onKey = (e) => {
+			if (e.key === 'Escape') onClose();
+		};
+		addEventListener('keydown', onKey);
+		return () => removeEventListener('keydown', onKey);
+	}, [onClose]);
+	return (
+		<div class="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+			<div class={`modal card${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+				<div class="modal-head">
+					<h2>{title}</h2>
+					<button type="button" class="close" aria-label="Close" title="Close" onClick={onClose}>×</button>
+				</div>
+				{children}
+			</div>
+		</div>
+	);
 }
 
 // ---- layout ----

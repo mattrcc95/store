@@ -313,26 +313,54 @@ There is no `DELETE /organizations/{id}` (405): see [Purging an organization](#p
 
 Every sale belongs to an organization (`organizationId`); its lines belong to it through the sale. Articles are shared by all organizations.
 
-- ADMIN and REGULAR see the sales of their own organization. A sale of another organization is 404.
-- SUPER_ADMIN sees the sales of any organization.
-- **The application never deletes sales or lines**: there is no endpoint (`DELETE /sales/{id}` is 405) and no delete in the code. They can be removed by hand in the database (see [Purging an organization](#purging-an-organization-manual-only)).
+- ADMIN and REGULAR create sales for their own organization and see all of its sales. A sale of another organization is 404.
+- SUPER_ADMIN sees the sales of any organization but can't create one (403): it has no organization.
+- **The application never deletes sales or lines**: there is no endpoint (`DELETE /sales/{id}` is 405) and no delete in the code. They can be removed by hand in the database (see [Purging an organization](#purging-an-organization-manual-only)). A line can't be changed once created either (`Line.setQuantity` is private).
 
 `SaleResponse` is the sale with its lines, ordered by `position`, loaded in a single query:
 
 ```json
-{ "id": "…", "organizationId": "…", "createdAt": "2026-10-19T10:15:30",
+{ "id": "…", "organizationId": "…", "createdBy": "Rita Regular", "createdAt": "2026-10-19T10:15:30",
+  "total": 7.50, "lineCount": 1,
   "lines": [ { "id": "…", "position": 1, "articleId": "…", "articleCode": "PEN", "articleDescription": "Blue pen",
-               "quantity": 3, "priceAtSaleTime": 2.50, "total": 7.50 } ] }
+               "articleCurrentPrice": 2.75, "quantity": 3, "priceAtSaleTime": 2.50, "total": 7.50 } ] }
 ```
 
-`priceAtSaleTime` is the article price at the time of the sale; later price changes of the article don't affect it. `total` = `priceAtSaleTime` × `quantity`.
+- `priceAtSaleTime` is the article price at the time of the sale; later price changes of the article don't affect it. `articleCurrentPrice` is the article's price today. Line `total` = `priceAtSaleTime` × `quantity`.
+- The header's `total` (sum of the line totals) and `lineCount` are stored on the sale (V6) when it is created.
+- `createdBy` is the seller's "name surname" **as a plain text snapshot**: no link to the user. Renaming or deleting the user doesn't change it. Sales created before V6 say `unknown`.
+
+#### Creating a sale
+
+`POST /sales` closes a sale. The client sends only articles and quantities:
+
+```json
+{ "lines": [ { "articleId": "…", "quantity": 20 }, { "articleId": "…", "quantity": 3 } ] }
+```
+
+The server sets everything else:
+
+- the organization and `createdBy` come from the caller (loaded from the database on every request, never from the token's claims);
+- `createdAt` is now;
+- each line gets the article's current price and a `position` (1, 2, … in the given order);
+- the header gets `total` and `lineCount`.
+
+Validation (400, `errors` keyed by path):
+
+- at least one line (`lines`), and no `null` line (`lines[i]`);
+- `articleId` must be set and exist (`lines[i].articleId`);
+- `quantity` must be a whole number from 1 to 20 (`lines[i].quantity`);
+- unknown fields such as `total` or `price` are rejected.
+
+The same article may appear on several lines: the client splits quantities above 20. The answer is 201 with `Location: /sales/{id}` and the `SaleResponse`.
 
 #### Listing sales
 
-`GET /sales` lists an organization's sales **newest first, in chunks of 20 summaries**, built for up to millions of sales per organization. Each item is the sale without its lines (those come from `GET /sales/{id}`), with the number of lines and the sum of their totals:
+`GET /sales` lists an organization's sales **newest first, in chunks of 20 summaries**, built for up to millions of sales per organization. Each item is the sale header without its lines (those come from `GET /sales/{id}`):
 
 ```json
-{ "items": [ { "id": "…", "organizationId": "…", "createdAt": "2026-10-20T09:00:00", "lineCount": 2, "total": 12.50 } ],
+{ "items": [ { "id": "…", "organizationId": "…", "createdBy": "Ann Admin", "createdAt": "2026-10-20T09:00:00",
+               "lineCount": 2, "total": 12.50 } ],
   "nextCursor": "MjAyNi0xMC0yMFQwOTowMHw0MDAw…" }
 ```
 
@@ -341,11 +369,12 @@ The next chunk is `GET /sales?after=<nextCursor>`, repeated until `nextCursor` i
 How it stays fast at any depth (measured on 1,000,000 sales with 3,000,000 lines in one organization: every chunk under 0.3 ms in the database):
 
 - **Keyset pagination**: the cursor is the last sale's `(created_at, id)`. A chunk reads the next 21 entries of the index on `(organization_id, created_at)` (the 21st only tells whether more follow), so chunk 50,000 costs the same as the first. The order is `created_at desc, id desc`: the id breaks ties between sales created at the same time, and new sales arriving while someone scrolls cause no duplicates or skips.
-- **Two small queries per chunk**: the 20 sales (no lines), then the line count and sum for just those 20 ids, grouped over the index on `line.sale_id`. The cost doesn't depend on how many lines a sale has.
+- **One query per chunk**: the 20 sale headers, which carry their own `total` and `lineCount` (V6). Lines are never read, so the cost doesn't depend on how many lines a sale has.
 - **No total**: counting up to millions of sales per organization would cost far more than the chunk itself.
 
 | Method & path | Body | Success | Notable errors |
 |---|---|---|---|
+| `POST /sales` | `{lines: [{articleId, quantity}]}` | 201 + `Location`: the sale (ADMIN, REGULAR) | 400 validation (see above) · 403 SUPER_ADMIN |
 | `GET /sales[?after=…]` | | 200: a chunk of the caller's organization's sales (ADMIN, REGULAR) | 400 `organizationId` passed · 400 invalid `after` |
 | `GET /sales?organizationId=…[&after=…]` | | 200: a chunk of that organization's sales (SUPER_ADMIN) | 400 `organizationId` missing or malformed · 404 unknown organization · 400 invalid `after` |
 | `GET /sales/{id}` | | 200 | 404 (also for another organization's sale) · 400 malformed id |
@@ -421,9 +450,10 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | `V3__create_users.sql` | `identity.users` with all its columns and the constraints listed under [Concepts](#users-and-roles): role check, SUPER_ADMIN ⇔ no organization, at most one SUPER_ADMIN, FK to `organizations` (`ON DELETE RESTRICT`), unique `username` plus a unique index on `lower(username)` |
 | `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale` (`organization_id` NOT NULL, FK to `identity.organizations` `ON DELETE RESTRICT`, index on `(organization_id, created_at)`), `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
 | `V5__article_search.sql` | Extension `pg_trgm` (in `public`) and trigram GIN indexes on `sales.article` `description` and `code`, for the [article search](#search) |
+| `V6__sale_totals_and_seller.sql` | `sales.sale` `total` (≥ 0), `line_count` (≥ 0), `created_by` (seller's "name surname", text, no FK). Added nullable, backfilled from the lines (`created_by` = `unknown`), then made NOT NULL |
 
 Rules: every entity change needs a migration, and once a real deployment exists a migration that was already applied there is never edited (a new `V<n>__*.sql` instead).
-Until a first real deployment exists, a change either goes into the last script or into a new one, decided case by case (V1–V4 are a compacted history, V5 was added on top). When a script is edited, a database migrated with its old version fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
+Until a first real deployment exists, a change either goes into the last script or into a new one, decided case by case (V1–V4 are a compacted history, V5 and V6 were added on top). When a script is edited, a database migrated with its old version fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
 
 ### Purging an organization (manual only)
 

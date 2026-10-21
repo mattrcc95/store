@@ -34,7 +34,7 @@ describe('Store client', () => {
 		const root = mount(<App />);
 		await logIn(root, JAMES);
 
-		expect(texts(root, '.topbar nav a')).toEqual(['Articles', 'My profile']);
+		expect(texts(root, '.topbar nav a')).toEqual(['New sale', 'Sale journal', 'Articles', 'My profile']);
 		expect(root.querySelector('h1').textContent).toBe('My profile');
 		// no technical id in the client, not even your own
 		expect(texts(root, '.details dt')).toEqual(['Username', 'Name', 'Role', 'Organization']);
@@ -50,7 +50,7 @@ describe('Store client', () => {
 			'POST /users': { status: 201, body: { ...JAMES, id: 'u3', username: 'new.user' } },
 		});
 
-		expect(texts(root, '.topbar nav a')).toEqual(['Users', 'Articles', 'My profile']);
+		expect(texts(root, '.topbar nav a')).toEqual(['Users', 'New sale', 'Sale journal', 'Articles', 'My profile']);
 		expect(root.querySelector('h1').textContent).toBe('Users of organization_1');
 		expect(texts(root, 'tbody td:first-child')).toEqual(['james.carter']);
 

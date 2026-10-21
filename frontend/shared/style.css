@@ -169,3 +169,71 @@ tr:last-child td { border-bottom: 0; }
 .role-super_admin { color: #a855f7; }
 .role-admin { color: #2f6fde; }
 .role-regular { color: var(--muted); }
+
+/* ---- dialogs ---- */
+
+.modal-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	display: grid;
+	place-items: center;
+	padding: 1rem;
+	background: rgb(0 0 0 / 0.45);
+}
+.modal { width: min(460px, 100%); max-height: calc(100vh - 2rem); overflow-y: auto; margin: 0; }
+.modal.wide { width: min(820px, 100%); }
+.modal-head { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
+.modal-head .close {
+	background: none;
+	color: var(--muted);
+	font-size: 1.4rem;
+	line-height: 1;
+	padding: 0 0.25rem;
+}
+.modal-head .close:hover { color: var(--text); }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+h3 { font-size: 1rem; margin: 0 0 0.6rem; }
+
+/* ---- sales ---- */
+
+/* Search box whose matches drop down under it, scrolling on their own. */
+.picker { position: relative; }
+.dropdown {
+	position: absolute;
+	top: calc(100% - 0.6rem);
+	left: 0;
+	right: 0;
+	z-index: 5;
+	max-height: 320px;
+	overflow-y: auto;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+	padding: 0.25rem;
+}
+.dropdown > p { margin: 0.25rem 0.5rem; }
+.dropdown .option {
+	display: grid;
+	grid-template-columns: 7rem 1fr auto;
+	gap: 0.75rem;
+	width: 100%;
+	text-align: left;
+	background: none;
+	color: var(--text);
+	font-weight: 400;
+	padding: 0.45rem 0.5rem;
+	border-radius: 4px;
+}
+.dropdown .option:hover, .dropdown .option:focus-visible { background: var(--bg); outline: none; }
+.dropdown .code { color: var(--muted); }
+.dropdown .num { font-variant-numeric: tabular-nums; }
+td.actions { white-space: nowrap; text-align: right; }
+td.actions button + button { margin-left: 0.75rem; }
+button.link.danger { color: var(--danger); }
+tfoot th { color: var(--text); font-size: 1em; border-top: 1px solid var(--border); border-bottom: 0; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td, tr.selected td { background: var(--bg); }
+.article-details { margin: 0; }
+.article-details .details { margin: 0; }
