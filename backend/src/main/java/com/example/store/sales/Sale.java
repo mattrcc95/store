@@ -21,7 +21,7 @@ public class Sale {
     @Column(nullable = false, name = "created_at")
     private LocalDateTime createdAt;
 
-    // Lines are saved with their sale and never deleted (V5 triggers): no REMOVE cascade, no orphanRemoval.
+    // Lines are saved with their sale and never deleted by the application: no REMOVE cascade, no orphanRemoval.
     @OneToMany(mappedBy = "sale", cascade = { CascadeType.PERSIST, CascadeType.MERGE })
     @OrderBy("position")
     private List<Line> lines = new ArrayList<>();

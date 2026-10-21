@@ -7,8 +7,8 @@ import java.util.UUID;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.repository.Repository;
 
-// Plain Repository instead of JpaRepository: sales are permanent, so no delete method is inherited (the V5
-// triggers reject deletes in the database anyway; only the organization purge removes sales).
+// Plain Repository instead of JpaRepository: the application never deletes sales, so no delete method is
+// inherited (they are only removed by hand in the database, e.g. by the organization purge).
 public interface SaleRepository extends Repository<Sale, UUID> {
 
 	Sale save(Sale sale);

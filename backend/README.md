@@ -315,7 +315,7 @@ Every sale belongs to an organization (`organizationId`); its lines belong to it
 
 - ADMIN and REGULAR see the sales of their own organization. A sale of another organization is 404.
 - SUPER_ADMIN sees the sales of any organization.
-- **Sales and lines are permanent**: nobody can delete them, through the API (no endpoint, `DELETE /sales/{id}` is 405) or in the database. They are removed only together with their organization, by the manual purge.
+- **The application never deletes sales or lines**: there is no endpoint (`DELETE /sales/{id}` is 405) and no delete in the code. They can be removed by hand in the database (see [Purging an organization](#purging-an-organization-manual-only)).
 
 `SaleResponse` is the sale with its lines, ordered by `position`, loaded in a single query:
 
@@ -373,13 +373,12 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | Migration | Content |
 |---|---|
 | `V1__create_schemas.sql` | Schemas `identity` and `sales` |
-| `V2__create_organizations.sql` | `identity.organizations(id, name)`, name unique |
+| `V2__create_organizations.sql` | `identity.organizations(id, name)`, name unique; functions `identity.purge_organization` / `identity.purge_rows` (see [Purging an organization](#purging-an-organization-manual-only)) |
 | `V3__create_users.sql` | `identity.users` with all its columns and the constraints listed under [Concepts](#users-and-roles): role check, SUPER_ADMIN ⇔ no organization, at most one SUPER_ADMIN, FK to `organizations` (`ON DELETE RESTRICT`), unique `username` plus a unique index on `lower(username)` |
-| `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale`, `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
-| `V5__sales_organization_and_permanence.sql` | `sales.sale.organization_id` (NOT NULL, FK to `identity.organizations` `ON DELETE RESTRICT`), index on `(organization_id, created_at)`; triggers rejecting `DELETE`/`TRUNCATE` on `sales.sale` and `sales.line` (`public.forbid_delete()`); functions `identity.purge_organization` / `identity.purge_rows` (see [Purging an organization](#purging-an-organization-manual-only)) |
+| `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale` (`organization_id` NOT NULL, FK to `identity.organizations` `ON DELETE RESTRICT`, index on `(organization_id, created_at)`), `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
 
-Rules: every entity change needs a new `V<n>__*.sql`, and a migration that was already applied is never edited.
-V1–V3 replace the earlier history (done before any real deployment existed): a database migrated with the old scripts fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
+Rules: every entity change needs a migration, and once a real deployment exists a migration that was already applied there is never edited (a new `V<n>__*.sql` instead).
+Until a first real deployment exists, the scripts are squashed and edited in place when useful (V1–V4 are the current, compacted history): a database migrated with the old scripts fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
 
 ### Purging an organization (manual only)
 
@@ -397,12 +396,16 @@ In one transaction (all or nothing), it deletes the organization and **every row
 - A cycle of foreign keys (e.g. a self-referencing table) makes the purge fail with "cyclic foreign keys", and nothing is deleted. Such a table will need explicit handling.
 - It returns the deleted rows per table (`identity.organizations | 1`, `identity.users | 4`, `sales.line | …`, `sales.sale | …`). An unknown id deletes nothing.
 
-Everything else stays protected:
+Around it:
 
-- A plain `DELETE FROM identity.organizations` fails while anything references the organization (all foreign keys to it are `RESTRICT`).
-- `DELETE` / `TRUNCATE` on `sales.sale` and `sales.line` fail with SQLSTATE `23001` ("rows are permanent"). The triggers let a `DELETE` through only while the purge runs: it sets the transaction-local flag `store.purging_organization` and switches it off before returning.
+- A plain `DELETE FROM identity.organizations` fails while anything references the organization (all foreign keys to it are `RESTRICT`): the purge is the one-command way.
 - Only the functions' owner (the role running the migrations) and superusers may run the purge: `EXECUTE` is revoked from `PUBLIC`.
-- This guards against bugs and manual mistakes, not against the table owner (who can disable triggers or set the flag). In a deployment the application's database role must not own the tables and must have no `DELETE` on `sales.*`.
+- Sales, lines and users can also be deleted or truncated directly from a database console, as long as the foreign keys allow it. There are no triggers. For example:
+  - `DELETE FROM sales.line WHERE line_id = '…'` removes one line; nothing checks that the sale keeps at least one.
+  - `TRUNCATE sales.sale` fails while lines exist. `TRUNCATE sales.sale CASCADE` also empties `sales.line`.
+  - `TRUNCATE … CASCADE` follows every foreign key: `TRUNCATE sales.article CASCADE` empties all lines too, and `TRUNCATE identity.organizations CASCADE` also empties users (including the SUPER_ADMIN), sales and lines. Locally, the app recreates the SUPER_ADMIN and the sample data on the next start.
+  - Deleting users bypasses the application's rules (last ADMIN, SUPER_ADMIN).
+- The application itself never deletes sales or lines. In a deployment, the application's database role should have no `DELETE` on `sales.*`, so that a bug can't either.
 
 ## Project structure
 
@@ -441,7 +444,6 @@ Each module is a top-level package with its own DB schema; each feature package 
 | `UserControllerTests` | The full role × endpoint matrix for users: cross-organization 404s, last-ADMIN 409, validation |
 | `OrganizationControllerTests` | Organization CRUD, no delete through the API (405), SUPER_ADMIN-only access |
 | `OrganizationPurgeTests` | `identity.purge_organization` directly: per-table counts, nothing else touched, unknown id, purged users' tokens rejected, `EXECUTE` not granted to `PUBLIC`, tables created later (new schema, two levels deep, composite key, below `sales.sale`, `SET NULL` kept), cycle aborts with nothing deleted |
-| `PermanentSalesTests` | Plain SQL `DELETE`/`TRUNCATE` on sales and lines rejected, direct organization delete rejected, purge flag doesn't outlive the purge |
 | `SaleControllerTests` | `GET /sales` and `GET /sales/{id}` per role, on the SQL fixture `src/test/resources/sales/sales-fixture.sql` (3 organizations, 3 sales): organization scoping, ordering, price kept at sale time, 404/400/401, `DELETE` 405 |
 | `UserAccessPolicyTests` | Unit tests of the per-target rules |
 | `SuperAdminInitializerTests` | Bootstrap: creation, idempotency, inconsistent states |
