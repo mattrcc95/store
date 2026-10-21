@@ -44,7 +44,7 @@ This file is loaded automatically at the start of every Claude Code session in t
 - Request/response DTOs are records; validate with Bean Validation (`@Valid`, `@NotNull`). Errors returned as `ProblemDetail` by `common/ApiExceptionHandler` (400 validation with an `errors` map, 404 not found).
 - Test classes must end in `Tests`/`Test` (surefire doesn't run `*IT`).
 - Don't commit/push unless the user asks.
-- Git workflow: each feature is developed on its own branch created from `main`, then pushed and merged via PR. CI runs on PRs into `main` and on pushes to `main` (not on plain feature-branch pushes — user's choice).
+- Git workflow: each feature is developed on its own branch created from `main`, then pushed and merged via PR. When a change is split into `BE-…`/`FE-…` branches (user's practice), the FE branch is stacked on the BE one (both touch CLAUDE.md/READMEs → no conflicts) and BE is merged first. CI runs on PRs into `main` and on pushes to `main` (not on plain feature-branch pushes — user's choice).
 
 ## Domain
 - Paths like `auth/…`, `user/…`, `bootstrap/…` below are under `com.example.store.identity`.
@@ -102,9 +102,10 @@ This file is loaded automatically at the start of every Claude Code session in t
 - 2026-10-21 — On `sales-organization` (user's decisions): removed `DELETE /organizations/{id}` and everything tied to it in the backend (service/dao/repository purge plumbing; last-ADMIN 409 now says "add another ADMIN first"); purge stays as a manual-only DB function, `EXECUTE` revoked from `PUBLIC`. V5+V6 squashed into `V5__sales_organization_and_permanence.sql`; local DB recreated (`down -v`), migrated + reseeded. Live: `DELETE /organizations/{id}` → 405, manual purge on a throwaway org OK.
 - 2026-10-21 — Split by the user into two branches/PRs: `BE-sales-organization` (renamed from `sales-organization`; backend + docs, 84 backend tests pass) and `FE-sales-organization` (branched from it: master console without the delete card, last-ADMIN banner reworded). On the BE branch alone the console's delete card still exists and gets 405.
 - 2026-10-21 — On `FE-sales-organization`: removed the master console's "Delete organization" card (and its now-obsolete test; no new tests, user's choice), last-ADMIN banner says to add another ADMIN first; 36 frontend tests pass, both apps build.
+- 2026-10-21 — PR #6 (`BE-sales-organization`) and PR #7 (`FE-sales-organization`, stacked on #6) merged into `main` after green CI; both branches deleted (local + remote); the user's stale stash (`WIP on frontend`, old `sale/Sale.java`) dropped on request.
 
 ## Next steps
-- User reviews/merges PR `BE-sales-organization` → `main`, then PR `FE-sales-organization` (stacked on it); then (only on explicit request) branch for the local dev bypass of the delete triggers
+- Local dev bypass of the delete triggers (own branch from `main`, **only when the user explicitly asks**): setting `store.allow_destructive` enabled per local DB (`ALTER DATABASE`, compose init script), checked by `public.forbid_delete()`; tests/CI stay strict
 - Sales endpoints: create sale with lines (organization from the caller; which roles may create? SUPER_ADMIN has no org), get sale without lines, get a single line; decide whether lines (quantity) may still be updated after the sale or corrections go through cancellation/reversal; tests
 - Pagination for `GET /sales` (page sale ids first, then fetch the graphs — fetch-join + paging = in-memory paging)
 - Out of scope so far: refresh tokens, login rate limiting (top remaining security item), pagination
