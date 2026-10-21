@@ -327,10 +327,27 @@ Every sale belongs to an organization (`organizationId`); its lines belong to it
 
 `priceAtSaleTime` is the article price at the time of the sale; later price changes of the article don't affect it. `total` = `priceAtSaleTime` × `quantity`.
 
+#### Listing sales
+
+`GET /sales` lists an organization's sales **newest first, in chunks of 20 summaries**, built for up to millions of sales per organization. Each item is the sale without its lines (those come from `GET /sales/{id}`), with the number of lines and the sum of their totals:
+
+```json
+{ "items": [ { "id": "…", "organizationId": "…", "createdAt": "2026-10-20T09:00:00", "lineCount": 2, "total": 12.50 } ],
+  "nextCursor": "MjAyNi0xMC0yMFQwOTowMHw0MDAw…" }
+```
+
+The next chunk is `GET /sales?after=<nextCursor>`, repeated until `nextCursor` is `null`. The SUPER_ADMIN adds the same `organizationId` to every request. The cursor is opaque: pass it back unchanged (an invalid one is 400 `errors.after`).
+
+How it stays fast at any depth (measured on 1,000,000 sales with 3,000,000 lines in one organization: every chunk under 0.3 ms in the database):
+
+- **Keyset pagination**: the cursor is the last sale's `(created_at, id)`. A chunk reads the next 21 entries of the index on `(organization_id, created_at)` (the 21st only tells whether more follow), so chunk 50,000 costs the same as the first. The order is `created_at desc, id desc`: the id breaks ties between sales created at the same time, and new sales arriving while someone scrolls cause no duplicates or skips.
+- **Two small queries per chunk**: the 20 sales (no lines), then the line count and sum for just those 20 ids, grouped over the index on `line.sale_id`. The cost doesn't depend on how many lines a sale has.
+- **No total**: counting up to millions of sales per organization would cost far more than the chunk itself.
+
 | Method & path | Body | Success | Notable errors |
 |---|---|---|---|
-| `GET /sales` | | 200: sales of the caller's organization, newest first (ADMIN, REGULAR) | 400 `organizationId` passed |
-| `GET /sales?organizationId=…` | | 200: sales of that organization, newest first (SUPER_ADMIN) | 400 `organizationId` missing or malformed · 404 unknown organization |
+| `GET /sales[?after=…]` | | 200: a chunk of the caller's organization's sales (ADMIN, REGULAR) | 400 `organizationId` passed · 400 invalid `after` |
+| `GET /sales?organizationId=…[&after=…]` | | 200: a chunk of that organization's sales (SUPER_ADMIN) | 400 `organizationId` missing or malformed · 404 unknown organization · 400 invalid `after` |
 | `GET /sales/{id}` | | 200 | 404 (also for another organization's sale) · 400 malformed id |
 
 ### Articles
@@ -472,7 +489,7 @@ Each module is a top-level package with its own DB schema; each feature package 
 | `UserControllerTests` | The full role × endpoint matrix for users: cross-organization 404s, last-ADMIN 409, validation |
 | `OrganizationControllerTests` | Organization CRUD, no delete through the API (405), SUPER_ADMIN-only access |
 | `OrganizationPurgeTests` | `identity.purge_organization` directly: per-table counts, nothing else touched, unknown id, purged users' tokens rejected, `EXECUTE` not granted to `PUBLIC`, tables created later (new schema, two levels deep, composite key, below `sales.sale`, `SET NULL` kept), cycle aborts with nothing deleted |
-| `SaleControllerTests` | `GET /sales` and `GET /sales/{id}` per role, on the SQL fixture `src/test/resources/sales/sales-fixture.sql` (3 organizations, 3 sales): organization scoping, ordering, price kept at sale time, 404/400/401, `DELETE` 405 |
+| `SaleControllerTests` | `GET /sales` and `GET /sales/{id}` per role, on the SQL fixture `src/test/resources/sales/sales-fixture.sql` (3 organizations, 3 sales): organization scoping, ordering, summaries (line count and total, also for a sale without lines), price kept at sale time, 404/400/401, `DELETE` 405; scrolling 45 sales with `created_at` ties (chunks 20/20/5, each sale once, never back in time), invalid cursors |
 | `ArticleControllerTests` | `GET /articles`: chunks of 20 in code order, cursor, total only on the first chunk, exactly-full last chunk, empty catalog, same catalog for every organization, 403 SUPER_ADMIN, 401; search on description or code (any case, trimmed, blank = none), search results in chunks with their own total, `%`/`_` literal |
 | `UserAccessPolicyTests` | Unit tests of the per-target rules |
 | `SuperAdminInitializerTests` | Bootstrap: creation, idempotency, inconsistent states |
@@ -485,7 +502,6 @@ Each module is a top-level package with its own DB schema; each feature package 
 These are deliberately out of scope for now:
 
 - No refresh tokens. A client logs in again every hour.
-- No pagination on `GET /sales`.
 - No rate limiting or lockout on `POST /auth/login`.
 - No pagination on `GET /users` and `GET /organizations`.
 - Organization names are case-sensitive (`Organization_1` ≠ `organization_1`). Usernames are not.

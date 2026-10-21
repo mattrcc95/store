@@ -1,20 +1,29 @@
 package com.example.store.sales;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
+
+import com.jayway.jsonpath.JsonPath;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.example.store.IntegrationTestSupport;
 import com.example.store.identity.user.User;
@@ -118,23 +127,80 @@ class SaleControllerTests extends IntegrationTestSupport {
 	}
 
 	@Test
-	void listsTheSalesOfTheOwnOrganizationNewestFirst() throws Exception {
+	void listsSummariesOfTheOwnOrganizationsSalesNewestFirst() throws Exception {
 		for (User user : new User[] { adminA, regularA }) {
 			perform(user, get("/sales"))
 					.andExpect(status().isOk())
-					.andExpect(jsonPath("$.length()").value(2))
-					.andExpect(jsonPath("$[0].id").value(SALE_A2))
-					.andExpect(jsonPath("$[0].lines.length()").value(2))
-					.andExpect(jsonPath("$[0].lines[1].articleCode").value("STAPLER"))
-					.andExpect(jsonPath("$[1].id").value(SALE_A1))
-					.andExpect(jsonPath("$[1].lines.length()").value(2))
-					.andExpect(jsonPath("$[1].lines[0].articleCode").value("PEN"));
+					.andExpect(jsonPath("$.items.length()").value(2))
+					.andExpect(jsonPath("$.items[0].id").value(SALE_A2))
+					.andExpect(jsonPath("$.items[0].organizationId").value(ORG_A))
+					.andExpect(jsonPath("$.items[0].createdAt").value("2026-10-20T09:00:00"))
+					.andExpect(jsonPath("$.items[0].lineCount").value(2))
+					.andExpect(jsonPath("$.items[0].total").value(12.5))
+					.andExpect(jsonPath("$.items[0].lines").doesNotExist())
+					.andExpect(jsonPath("$.items[1].id").value(SALE_A1))
+					.andExpect(jsonPath("$.items[1].lineCount").value(2))
+					.andExpect(jsonPath("$.items[1].total").value(11.5))
+					.andExpect(jsonPath("$.nextCursor").value(nullValue()))
+					.andExpect(jsonPath("$.total").doesNotExist());
 		}
 		perform(adminB, get("/sales"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(1))
-				.andExpect(jsonPath("$[0].id").value(SALE_B1))
-				.andExpect(jsonPath("$[0].lines[0].total").value(20.0));
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].id").value(SALE_B1))
+				.andExpect(jsonPath("$.items[0].total").value(20.0));
+	}
+
+	@Test
+	void aSaleWithoutLinesHasZeroLinesAndTotal() throws Exception {
+		saleRepository.save(new Sale(UUID.fromString(ORG_C), LocalDateTime.of(2026, 10, 21, 8, 0)));
+
+		perform(superAdmin(), get("/sales").param("organizationId", ORG_C))
+				.andExpect(jsonPath("$.items[0].lineCount").value(0))
+				.andExpect(jsonPath("$.items[0].total").value(0));
+	}
+
+	// 45 sales, created_at shared by groups of 3 (ties broken by id): scrolling returns each exactly once, in
+	// chunks of 20, never going back in time.
+	@Test
+	void scrollsAllSalesInChunksOf20NewestFirstAcrossTies() throws Exception {
+		LocalDateTime start = LocalDateTime.of(2026, 1, 1, 0, 0);
+		for (int i = 0; i < 45; i++) {
+			saleRepository.save(new Sale(UUID.fromString(ORG_C), start.plusMinutes(i / 3)));
+		}
+
+		List<String> ids = new ArrayList<>();
+		List<String> createdAts = new ArrayList<>();
+		List<Integer> chunkSizes = new ArrayList<>();
+		String cursor = null;
+		do {
+			MockHttpServletRequestBuilder request = get("/sales").param("organizationId", ORG_C);
+			if (cursor != null) {
+				request.param("after", cursor);
+			}
+			String json = perform(superAdmin(), request).andExpect(status().isOk())
+					.andReturn().getResponse().getContentAsString();
+			List<String> chunkIds = JsonPath.read(json, "$.items[*].id");
+			ids.addAll(chunkIds);
+			createdAts.addAll(JsonPath.read(json, "$.items[*].createdAt"));
+			chunkSizes.add(chunkIds.size());
+			cursor = JsonPath.read(json, "$.nextCursor");
+		}
+		while (cursor != null);
+
+		assertThat(chunkSizes).containsExactly(20, 20, 5);
+		assertThat(ids).doesNotHaveDuplicates().hasSize(45);
+		assertThat(createdAts).isSortedAccordingTo(Comparator.reverseOrder());
+		assertThat(createdAts.get(0)).isEqualTo("2026-01-01T00:14:00");
+	}
+
+	@Test
+	void malformedCursorIs400() throws Exception {
+		for (String cursor : new String[] { "not-a-cursor", "", "bm90fGF8Y3Vyc29y" }) {
+			perform(regularA, get("/sales").param("after", cursor))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.errors.after").exists());
+		}
 	}
 
 	@Test
@@ -152,16 +218,17 @@ class SaleControllerTests extends IntegrationTestSupport {
 	void superAdminListsTheSalesOfTheGivenOrganization() throws Exception {
 		perform(superAdmin(), get("/sales").param("organizationId", ORG_A))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(2))
-				.andExpect(jsonPath("$[0].id").value(SALE_A2))
-				.andExpect(jsonPath("$[1].id").value(SALE_A1));
+				.andExpect(jsonPath("$.items.length()").value(2))
+				.andExpect(jsonPath("$.items[0].id").value(SALE_A2))
+				.andExpect(jsonPath("$.items[1].id").value(SALE_A1));
 		perform(superAdmin(), get("/sales").param("organizationId", ORG_B))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(1))
-				.andExpect(jsonPath("$[0].id").value(SALE_B1));
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].id").value(SALE_B1));
 		perform(superAdmin(), get("/sales").param("organizationId", ORG_C))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(0));
+				.andExpect(jsonPath("$.items.length()").value(0))
+				.andExpect(jsonPath("$.nextCursor").value(nullValue()));
 	}
 
 	@Test

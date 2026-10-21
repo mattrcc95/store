@@ -1,6 +1,5 @@
 package com.example.store.sales;
 
-import java.util.List;
 import java.util.UUID;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,10 +22,12 @@ public class SaleController {
 		this.saleService = saleService;
 	}
 
+	// Newest first, in chunks of 20 summaries: GET /sales, then GET /sales?after=<nextCursor> until nextCursor is
+	// null (the SUPER_ADMIN adds organizationId to every request).
 	@GetMapping
-	public List<SaleResponse> findAll(@AuthenticationPrincipal AuthenticatedUser actor,
-			@RequestParam(required = false) UUID organizationId) {
-		return saleService.findAll(actor, organizationId);
+	public SaleChunkResponse findChunk(@AuthenticationPrincipal AuthenticatedUser actor,
+			@RequestParam(required = false) UUID organizationId, @RequestParam(required = false) String after) {
+		return saleService.findChunk(actor, organizationId, after);
 	}
 
 	@GetMapping("/{id}")
