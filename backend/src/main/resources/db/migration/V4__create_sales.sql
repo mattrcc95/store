@@ -9,6 +9,13 @@ CREATE TABLE sales.article (
     CONSTRAINT ck_article_price CHECK (price >= 0)
 );
 
+-- Article search (GET /articles?q=): case-insensitive "contains" (ILIKE '%term%') on description and code.
+-- pg_trgm (bundled with Postgres, trusted: no superuser needed) lets these GIN indexes serve such patterns from
+-- 3 typed characters on; shorter terms scan the table, which is still cheap at catalog size.
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+CREATE INDEX ix_article_description_trgm ON sales.article USING gin (description public.gin_trgm_ops);
+CREATE INDEX ix_article_code_trgm ON sales.article USING gin (code public.gin_trgm_ops);
+
 -- Sale header; its lines live in sales.line. Every sale belongs to the organization whose user made it; its
 -- lines belong to it through sale_id.
 CREATE TABLE sales.sale (

@@ -1,10 +1,11 @@
+import { act } from 'preact/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import {
-	click, fakeBackend, fakeIntersectionObserver, fill, formWithTitle, goTo, loginResponse, mount, problem, sentBodies, settle,
-	submit, texts,
+	click, fakeBackend, fakeIntersectionObserver, fill, formWithTitle, goTo, loginResponse, mount, problem, sentBodies,
+	settle, submit, texts,
 } from '../../test/helpers.js';
-import { App } from './App.jsx';
+import { App, SEARCH_DELAY_MS } from './App.jsx';
 
 const ORG = { id: 'o1', name: 'organization_1' };
 const OLIVIA = { id: 'u1', name: 'Olivia', surname: 'Bennett', username: 'olivia.bennett', role: 'ADMIN', organization: ORG };
@@ -147,5 +148,87 @@ describe('Store client', () => {
 
 		expect(texts(root, '.banner.error')).toEqual(['Something went wrong']);
 		expect(fetchMock.mock.calls.filter(([url]) => new URL(url).pathname === '/articles')).toHaveLength(1);
+	});
+
+	describe('article search', () => {
+		const article = (code, description) => ({ id: code, code, description, price: 1 });
+		const PENS = [article('PEN-1', 'Ballpoint pen'), article('PEN-2', 'Gel pen')];
+		const STAPLER = article('STP-1', 'Stapler');
+
+		const wait = (ms) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+		// Types into the search box like a person: a short gap after each keystroke (shorter than the search delay).
+		async function type(root, text) {
+			await fill(root, { q: text });
+			await wait(SEARCH_DELAY_MS / 5);
+		}
+
+		// Types into the search box and lets the typing pause pass.
+		async function search(root, text) {
+			await fill(root, { q: text });
+			await wait(SEARCH_DELAY_MS + 50);
+			await settle();
+		}
+
+		const articleUrls = (fetchMock) => fetchMock.mock.calls
+			.map(([url]) => new URL(url))
+			.filter((url) => url.pathname === '/articles')
+			.map((url) => url.pathname + url.search);
+
+		it('filters the list by the typed text, once typing pauses, and scrolls the matches', async () => {
+			const scrollToEnd = fakeIntersectionObserver();
+			const root = mount(<App />);
+			const fetchMock = await logIn(root, JAMES, {
+				'GET /articles': { body: { items: [...PENS, STAPLER], nextCursor: null, total: 3 } },
+				'GET /articles?q=pen': { body: { items: [PENS[0]], nextCursor: 'PEN-1', total: 2 } },
+				'GET /articles?q=pen&after=PEN-1': { body: { items: [PENS[1]], nextCursor: null } },
+			});
+			await goTo('/articles');
+			await scrollToEnd();
+
+			await type(root, 'p');
+			await type(root, 'pe');
+			// still typing: the current list stays
+			expect(texts(root, 'tbody tr')).toHaveLength(3);
+			await search(root, ' pen ');
+			await scrollToEnd();
+
+			expect(root.textContent).toContain('2 found for "pen".');
+			expect(texts(root, 'tbody td:first-child')).toEqual(['PEN-1']);
+			await scrollToEnd();
+			expect(texts(root, 'tbody td:first-child')).toEqual(['PEN-1', 'PEN-2']);
+			// one request per pause, not per letter; the term is trimmed
+			expect(articleUrls(fetchMock)).toEqual(['/articles', '/articles?q=pen', '/articles?q=pen&after=PEN-1']);
+
+			await search(root, '');
+			await scrollToEnd();
+			expect(root.textContent).toContain('3 articles in the catalog.');
+			expect(texts(root, 'tbody tr')).toHaveLength(3);
+		});
+
+		it('drops the answer of an older search that arrives late', async () => {
+			let answerSt;
+			const scrollToEnd = fakeIntersectionObserver();
+			const root = mount(<App />);
+			await logIn(root, JAMES, {
+				'GET /articles': { body: { items: [], nextCursor: null, total: 0 } },
+				'GET /articles?q=st': () => new Promise((resolve) => {
+					answerSt = () => resolve({ body: { items: [STAPLER], nextCursor: null, total: 1 } });
+				}),
+				'GET /articles?q=pen': { body: { items: PENS, nextCursor: null, total: 2 } },
+			});
+			await goTo('/articles');
+			await scrollToEnd();
+
+			await search(root, 'st');
+			await scrollToEnd();
+			await search(root, 'pen');
+			await scrollToEnd();
+			answerSt();
+			await settle();
+
+			expect(texts(root, 'tbody td:first-child')).toEqual(['PEN-1', 'PEN-2']);
+			expect(root.textContent).toContain('2 found for "pen".');
+		});
 	});
 });

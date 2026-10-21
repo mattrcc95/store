@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../shared/api.js';
 import { useLoad, useLoggedIn, useRoute } from '../../shared/hooks.js';
 import {
-	CreateUserForm, ErrorBanner, Loaded, Loading, LoginPage, NotFound, Page, ProfilePage, Shell, UserPage, UserTable,
+	CreateUserForm, ErrorBanner, Field, Loaded, Loading, LoginPage, NotFound, Page, ProfilePage, Shell, UserPage,
+	UserTable,
 } from '../../shared/ui.jsx';
 
 // Store client: for ADMIN and REGULAR users. Everybody manages their own profile; an ADMIN also manages the
@@ -65,38 +66,70 @@ function UsersPage({ me }) {
 
 const EUROS = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' });
 
+// Typing pauses this long before the search runs, so a word typed quickly costs one request, not one per letter.
+export const SEARCH_DELAY_MS = 250;
+
+let searches = 0;
+
+// The list for one search term ('' = whole catalog). Each gets its own id: answers that arrive for an older
+// list (the user kept typing) are dropped, even if the term is the same again.
+const newCatalog = (term) => ({
+	id: ++searches, term, items: [], total: null, cursor: null, done: false, loading: false, error: null,
+});
+
 // Infinite scroll over GET /articles: the first chunk (with the total), then the next one each time the marker
-// under the table scrolls into view, until the backend returns no nextCursor.
+// under the table scrolls into view, until the backend returns no nextCursor. The search box restarts the list
+// with ?q=<term> on every request.
 function ArticlesPage() {
-	const [catalog, setCatalog] = useState({ items: [], total: null, cursor: null, done: false });
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState(null);
+	const [text, setText] = useState('');
+	const [catalog, setCatalog] = useState(() => newCatalog(''));
 	const marker = useRef(null);
 
-	// A new observer after every chunk: observing reports the marker's current state at once, so chunks keep
-	// coming while the marker is still on screen (e.g. a tall window that 20 rows don't fill).
 	useEffect(() => {
-		if (catalog.done || busy || error) return undefined;
+		const term = text.trim();
+		if (term === catalog.term) return undefined;
+		const timer = setTimeout(() => setCatalog(newCatalog(term)), SEARCH_DELAY_MS);
+		return () => clearTimeout(timer);
+	}, [text]);
+
+	// A new observer after every chunk: observing reports the marker's current state at once, so chunks keep
+	// coming while the marker is still on screen (e.g. a tall window that 20 rows don't fill, or a new search).
+	useEffect(() => {
+		if (catalog.done || catalog.loading || catalog.error) return undefined;
+		const { id, term, cursor } = catalog;
+		const update = (change) => setCatalog((current) => (
+			current.id === id ? { ...current, ...change(current) } : current));
 		const observer = new IntersectionObserver((entries) => {
 			if (!entries.some((entry) => entry.isIntersecting)) return;
 			observer.disconnect();
-			setBusy(true);
-			api(catalog.cursor ? `/articles?after=${encodeURIComponent(catalog.cursor)}` : '/articles')
-				.then((chunk) => setCatalog((previous) => ({
-					items: [...previous.items, ...chunk.items],
-					total: chunk.total ?? previous.total,
+			update(() => ({ loading: true }));
+			const params = new URLSearchParams();
+			if (term) params.set('q', term);
+			if (cursor) params.set('after', cursor);
+			const query = String(params);
+			api(query ? `/articles?${query}` : '/articles').then(
+				(chunk) => update((current) => ({
+					items: [...current.items, ...chunk.items],
+					total: chunk.total ?? current.total,
 					cursor: chunk.nextCursor,
 					done: chunk.nextCursor === null,
-				})), setError)
-				.finally(() => setBusy(false));
+					loading: false,
+				})),
+				(error) => update(() => ({ error, loading: false })),
+			);
 		});
 		observer.observe(marker.current);
 		return () => observer.disconnect();
-	}, [catalog, busy, error]);
+	}, [catalog]);
 
+	const { term, total } = catalog;
 	return (
 		<Page title="Articles">
-			{catalog.total !== null && <p class="muted">{catalog.total} articles in the catalog.</p>}
+			<Field label="Search" type="search" name="q" placeholder="Name or code" autocomplete="off" value={text}
+				onInput={(e) => setText(e.currentTarget.value)} />
+			{total !== null && (
+				<p class="muted">{term ? `${total} found for "${term}".` : `${total} articles in the catalog.`}</p>
+			)}
 			{catalog.items.length > 0 && (
 				<table>
 					<thead><tr><th>Code</th><th>Description</th><th class="num">Price</th></tr></thead>
@@ -111,8 +144,8 @@ function ArticlesPage() {
 					</tbody>
 				</table>
 			)}
-			{error && <ErrorBanner error={error} />}
-			{busy && <Loading />}
+			{catalog.error && <ErrorBanner error={catalog.error} />}
+			{catalog.loading && <Loading />}
 			<div ref={marker} />
 		</Page>
 	);

@@ -352,6 +352,13 @@ This is keyset pagination: each chunk is read as `code > :after ORDER BY code LI
 |---|---|---|---|
 | `GET /articles` | | 200: first chunk + `total` (ADMIN, REGULAR) | 403 SUPER_ADMIN |
 | `GET /articles?after=<code>` | | 200: the next chunk after that code | 403 SUPER_ADMIN |
+| `GET /articles?q=<text>[&after=<code>]` | | 200: the same, only articles whose description or code contains the text; `total` = number of matches | 403 SUPER_ADMIN |
+
+#### Search
+
+`q` keeps only the articles whose **description or code contains the text**, ignoring case (`pen` finds "Ballpoint pen, black" and "Pencil, red"; `0042` finds `ART-0042`). Surrounding blanks are ignored and a blank `q` means no search. `%` and `_` are searched as plain characters. Pass the same `q` on every request of a scroll. There is no typo tolerance and no ranking: matches come in `code` order, like the full list.
+
+It runs on Postgres alone, with no search engine. The `pg_trgm` extension (bundled with Postgres) indexes description and code by trigrams (V4), which serves `ILIKE '%text%'`. Measured on 100,000 articles: about 0.3 ms per chunk and 0.1 ms for the count with the index, against about 110 ms for a full scan. Trigrams need 3 characters, so 1–2 letter searches scan the table, about 100 ms at 100k rows. After a large bulk import, run `VACUUM ANALYZE sales.article` (or let autovacuum run): newly inserted rows wait in the GIN index's pending list until then, and the planner may avoid the index meanwhile.
 
 ## Errors
 
@@ -395,7 +402,7 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | `V1__create_schemas.sql` | Schemas `identity` and `sales` |
 | `V2__create_organizations.sql` | `identity.organizations(id, name)`, name unique; functions `identity.purge_organization` / `identity.purge_rows` (see [Purging an organization](#purging-an-organization-manual-only)) |
 | `V3__create_users.sql` | `identity.users` with all its columns and the constraints listed under [Concepts](#users-and-roles): role check, SUPER_ADMIN ⇔ no organization, at most one SUPER_ADMIN, FK to `organizations` (`ON DELETE RESTRICT`), unique `username` plus a unique index on `lower(username)` |
-| `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale` (`organization_id` NOT NULL, FK to `identity.organizations` `ON DELETE RESTRICT`, index on `(organization_id, created_at)`), `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
+| `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`; extension `pg_trgm` in `public` + trigram GIN indexes on `description` and `code` for the search), `sales.sale` (`organization_id` NOT NULL, FK to `identity.organizations` `ON DELETE RESTRICT`, index on `(organization_id, created_at)`), `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
 
 Rules: every entity change needs a migration, and once a real deployment exists a migration that was already applied there is never edited (a new `V<n>__*.sql` instead).
 Until a first real deployment exists, the scripts are squashed and edited in place when useful (V1–V4 are the current, compacted history): a database migrated with the old scripts fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
@@ -465,7 +472,7 @@ Each module is a top-level package with its own DB schema; each feature package 
 | `OrganizationControllerTests` | Organization CRUD, no delete through the API (405), SUPER_ADMIN-only access |
 | `OrganizationPurgeTests` | `identity.purge_organization` directly: per-table counts, nothing else touched, unknown id, purged users' tokens rejected, `EXECUTE` not granted to `PUBLIC`, tables created later (new schema, two levels deep, composite key, below `sales.sale`, `SET NULL` kept), cycle aborts with nothing deleted |
 | `SaleControllerTests` | `GET /sales` and `GET /sales/{id}` per role, on the SQL fixture `src/test/resources/sales/sales-fixture.sql` (3 organizations, 3 sales): organization scoping, ordering, price kept at sale time, 404/400/401, `DELETE` 405 |
-| `ArticleControllerTests` | `GET /articles`: chunks of 20 in code order, cursor, total only on the first chunk, exactly-full last chunk, empty catalog, same catalog for every organization, 403 SUPER_ADMIN, 401 |
+| `ArticleControllerTests` | `GET /articles`: chunks of 20 in code order, cursor, total only on the first chunk, exactly-full last chunk, empty catalog, same catalog for every organization, 403 SUPER_ADMIN, 401; search on description or code (any case, trimmed, blank = none), search results in chunks with their own total, `%`/`_` literal |
 | `UserAccessPolicyTests` | Unit tests of the per-target rules |
 | `SuperAdminInitializerTests` | Bootstrap: creation, idempotency, inconsistent states |
 | `DevDataSeederTests`, `DevArticleSeederTests` | Sample data shape and idempotency |

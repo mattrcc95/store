@@ -69,6 +69,8 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 | Users of own organization (REGULARs only): list, details | | ✅ |
 | Add a REGULAR to own organization | | ✅ |
 | Delete a REGULAR of own organization | | ✅ |
+| Articles: the whole catalog, loaded 20 at a time while scrolling, with the total and euro prices | ✅ | ✅ |
+| Article search: type a name or code, the list filters once typing pauses (250 ms) | ✅ | ✅ |
 
 ### Master console (SUPER_ADMIN)
 
@@ -127,6 +129,7 @@ frontend/
 - **Each app's role-based screens:**
   - REGULAR sees only the profile and the articles, ADMIN also the users of their organization, and each app refuses the other roles;
   - the articles load chunk by chunk while scrolling (with a fake `IntersectionObserver`, which happy-dom lacks), stop at the last chunk and on an error;
+  - the article search sends one request per typing pause (not per letter), scrolls its matches, and drops a late answer to an older search;
   - organization counts, create, ADMIN creation, delete only after typing the name, user filter, no self-delete.
 
 `main.jsx` only renders `App.jsx` into the page, so the tests can import `App` without starting the app.

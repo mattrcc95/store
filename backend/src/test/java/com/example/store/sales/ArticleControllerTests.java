@@ -1,5 +1,6 @@
 package com.example.store.sales;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -83,6 +84,66 @@ class ArticleControllerTests extends IntegrationTestSupport {
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.total").value(3));
 		}
+	}
+
+	private void article(String code, String description) {
+		articleRepository.save(new Article(code, description, BigDecimal.ONE));
+	}
+
+	@Test
+	void searchMatchesDescriptionOrCodeAnywhereIgnoringCase() throws Exception {
+		article("PEN-1", "Ballpoint pen, black");
+		article("PEN-2", "Gel pen");
+		article("PCL-1", "Pencil");
+		article("STP-1", "Stapler");
+		User regular = regular(organization("org"), "regular");
+
+		perform(regular, get("/articles").param("q", "PEN"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items[*].code").value(contains("PCL-1", "PEN-1", "PEN-2")))
+				.andExpect(jsonPath("$.nextCursor").value(nullValue()))
+				.andExpect(jsonPath("$.total").value(3));
+		// code only, lower case, surrounding blanks ignored
+		perform(regular, get("/articles").param("q", "  stp "))
+				.andExpect(jsonPath("$.items[*].code").value(contains("STP-1")))
+				.andExpect(jsonPath("$.total").value(1));
+		perform(regular, get("/articles").param("q", "nothing like this"))
+				.andExpect(jsonPath("$.items.length()").value(0))
+				.andExpect(jsonPath("$.total").value(0));
+		// blank = no search
+		perform(regular, get("/articles").param("q", " "))
+				.andExpect(jsonPath("$.total").value(4));
+	}
+
+	@Test
+	void searchResultsScrollInChunksWithTheirOwnTotal() throws Exception {
+		articles(45);
+		article("ZZZ-1", "Stapler");
+		User regular = regular(organization("org"), "regular");
+
+		perform(regular, get("/articles").param("q", "article"))
+				.andExpect(jsonPath("$.items.length()").value(20))
+				.andExpect(jsonPath("$.nextCursor").value("ART-020"))
+				.andExpect(jsonPath("$.total").value(45));
+		perform(regular, get("/articles").param("q", "article").param("after", "ART-040"))
+				.andExpect(jsonPath("$.items[*].code").value(contains("ART-041", "ART-042", "ART-043", "ART-044", "ART-045")))
+				.andExpect(jsonPath("$.nextCursor").value(nullValue()))
+				.andExpect(jsonPath("$.total").doesNotExist());
+	}
+
+	// % and _ in the typed text are searched literally, not as LIKE wildcards.
+	@Test
+	void searchTreatsLikeWildcardsAsPlainCharacters() throws Exception {
+		article("A-1", "Paper 50% recycled");
+		article("A-2", "Paper 500 sheets");
+		article("B-1", "snake_case label");
+		article("B-2", "snakeXcase label");
+		User regular = regular(organization("org"), "regular");
+
+		perform(regular, get("/articles").param("q", "50%"))
+				.andExpect(jsonPath("$.items[*].code").value(contains("A-1")));
+		perform(regular, get("/articles").param("q", "e_c"))
+				.andExpect(jsonPath("$.items[*].code").value(contains("B-1")));
 	}
 
 	@Test
