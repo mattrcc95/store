@@ -86,6 +86,8 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.POST, "/users").hasAnyRole(superAdmin, admin)
 				.requestMatchers(HttpMethod.GET, "/users", "/users/*").hasAnyRole(superAdmin, admin)
 				.requestMatchers(HttpMethod.DELETE, "/users/*").hasAnyRole(superAdmin, admin)
+				// The catalog is for the store client; the SUPER_ADMIN has no organization to sell for.
+				.requestMatchers("/articles", "/articles/**").hasAnyRole(admin, "REGULAR")
 				.anyRequest().authenticated())
 			.oauth2ResourceServer(oauth2 -> oauth2
 				.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter))
