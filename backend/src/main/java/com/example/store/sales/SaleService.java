@@ -1,6 +1,7 @@
 package com.example.store.sales;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -15,6 +16,8 @@ import com.example.store.identity.user.Role;
 @Service
 @Transactional(readOnly = true)
 public class SaleService {
+
+	static final int CHUNK_SIZE = 20;
 
 	private final SaleDao saleDao;
 
@@ -32,8 +35,10 @@ public class SaleService {
 		return SaleResponse.from(sale);
 	}
 
-	// The SUPER_ADMIN must name the organization; everybody else gets their own and must not name one.
-	public List<SaleResponse> findAll(AuthenticatedUser actor, UUID organizationId) {
+	// One chunk of the organization's sales, newest first, as summaries: the first one without a cursor, then
+	// the ones after it. The SUPER_ADMIN must name the organization; everybody else gets their own and must not
+	// name one.
+	public SaleChunkResponse findChunk(AuthenticatedUser actor, UUID organizationId, String after) {
 		UUID scope;
 		if (actor.role() == Role.SUPER_ADMIN) {
 			if (organizationId == null) {
@@ -48,7 +53,17 @@ public class SaleService {
 			}
 			scope = actor.organizationId();
 		}
-		return saleDao.findAllWithLinesByOrganizationId(scope).stream().map(SaleResponse::from).toList();
+		SaleCursor cursor = after == null ? null : SaleCursor.decode(after);
+		// One extra row tells whether another chunk follows, without counting.
+		List<Sale> sales = saleDao.findChunk(scope, cursor, CHUNK_SIZE + 1);
+		boolean hasNext = sales.size() > CHUNK_SIZE;
+		List<Sale> chunk = sales.subList(0, Math.min(sales.size(), CHUNK_SIZE));
+		Map<UUID, SaleLineTotals> totals = saleDao.findLineTotals(chunk);
+		List<SaleSummaryResponse> items = chunk.stream()
+				.map(sale -> SaleSummaryResponse.from(sale, totals.get(sale.getId())))
+				.toList();
+		String nextCursor = hasNext ? SaleCursor.after(chunk.get(chunk.size() - 1)).encode() : null;
+		return new SaleChunkResponse(items, nextCursor);
 	}
 
 }
