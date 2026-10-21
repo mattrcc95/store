@@ -290,8 +290,8 @@ function LastAdminBanner({ user }) {
 	return (
 		<div class="banner error" role="alert">
 			<strong>{user.username}</strong> is the last ADMIN of {user.organization.name}, and an organization always
-			keeps at least one. Add another ADMIN first, or delete the whole organization from{' '}
-			<a href={`#/organizations/${user.organization.id}`}>its page</a>.
+			keeps at least one. To delete this user, first add another ADMIN on{' '}
+			<a href={`#/organizations/${user.organization.id}`}>the organization page</a>.
 		</div>
 	);
 }

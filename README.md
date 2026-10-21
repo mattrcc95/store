@@ -75,9 +75,8 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 - **Organizations:**
   - list with ADMIN/REGULAR counts;
   - create and rename;
-  - delete. This also deletes all of the organization's users, and you confirm by typing its name.
-    **Out of date:** the backend no longer deletes organizations through the API (`DELETE /organizations/{id}` answers 405; they are only purged manually in the database, see `backend/README.md`). The console's delete card is removed in a separate frontend change.
-- **Organization page:** its users, plus "add an ADMIN". An organization's last ADMIN can't be deleted; the console explains what to do instead.
+  - no delete: organizations are removed only manually in the database (see `backend/README.md`, "Purging an organization").
+- **Organization page:** its users, plus "add an ADMIN". An organization's last ADMIN can't be deleted; the console explains that another ADMIN has to be added first.
 - **All users:** every user, with a filter by organization. Details, and delete for anyone except yourself.
 - **Own profile:** name, surname and password. The username `m.ricci` is fixed.
 
