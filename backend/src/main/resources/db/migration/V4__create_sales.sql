@@ -1,0 +1,39 @@
+-- Catalog of sellable articles, filled beforehand; sales only reference them.
+CREATE TABLE sales.article (
+    article_id  uuid           NOT NULL,
+    code        varchar(255)   NOT NULL,
+    description varchar(255)   NOT NULL,
+    price       numeric(12, 2) NOT NULL,
+    CONSTRAINT article_pkey PRIMARY KEY (article_id),
+    CONSTRAINT uk_article_code UNIQUE (code),
+    CONSTRAINT ck_article_price CHECK (price >= 0)
+);
+
+-- Sale header; its lines live in sales.line.
+CREATE TABLE sales.sale (
+    sale_id    uuid         NOT NULL,
+    created_at timestamp(6) NOT NULL,
+    CONSTRAINT sale_pkey PRIMARY KEY (sale_id)
+);
+
+-- Lines of a sale: each belongs to exactly one sale and sells exactly one article.
+-- price_at_sale_time: the article price at sale time (later article price changes don't touch past sales).
+-- total: price_at_sale_time * quantity, computed by the application (Line.setQuantity).
+CREATE TABLE sales.line (
+    line_id            uuid           NOT NULL,
+    sale_id            uuid           NOT NULL,
+    article_id         uuid           NOT NULL,
+    position           integer        NOT NULL,
+    quantity           integer        NOT NULL,
+    price_at_sale_time numeric(12, 2) NOT NULL,
+    total              numeric(14, 2) NOT NULL,
+    CONSTRAINT line_pkey PRIMARY KEY (line_id),
+    CONSTRAINT ck_line_quantity CHECK (quantity > 0),
+    -- lines are part of their sale: deleting the sale deletes them
+    CONSTRAINT fk_line_sale FOREIGN KEY (sale_id) REFERENCES sales.sale (sale_id) ON DELETE CASCADE,
+    -- an article that has been sold can't be deleted
+    CONSTRAINT fk_line_article FOREIGN KEY (article_id) REFERENCES sales.article (article_id) ON DELETE RESTRICT
+);
+
+CREATE INDEX ix_line_sale_id ON sales.line (sale_id);
+CREATE INDEX ix_line_article_id ON sales.line (article_id);

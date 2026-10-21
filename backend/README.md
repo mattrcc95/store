@@ -306,6 +306,22 @@ All request and response bodies are JSON. Every endpoint except login requires `
 | `PATCH /organizations/{id}` | `{name}` | 200 (rename) | 404 · 409 name taken |
 | `DELETE /organizations/{id}` | | 204: the organization **and all its users** are deleted | 404 |
 
+### Sales (any authenticated user)
+
+`SaleResponse` is the sale with its lines, ordered by `position`, loaded in a single query:
+
+```json
+{ "id": "…", "createdAt": "2026-10-19T10:15:30",
+  "lines": [ { "id": "…", "position": 1, "articleId": "…", "articleCode": "PEN", "articleDescription": "Blue pen",
+               "quantity": 3, "priceAtSaleTime": 2.50, "total": 7.50 } ] }
+```
+
+`priceAtSaleTime` is the article price at the time of the sale; later price changes of the article don't affect it. `total` = `priceAtSaleTime` × `quantity`.
+
+| Method & path | Body | Success | Notable errors |
+|---|---|---|---|
+| `GET /sales/{id}` | | 200 | 404 · 400 malformed id |
+
 ## Errors
 
 Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json` body:
@@ -339,7 +355,7 @@ One database, **one Postgres schema per module**, matching the Java packages:
 | Schema | Java package | Tables |
 |---|---|---|
 | `identity` | `com.example.store.identity` | `organizations`, `users` |
-| `sales` | `com.example.store.sales` (to come) | none yet |
+| `sales` | `com.example.store.sales` | `article`, `sale`, `line` |
 
 Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and SQL always qualifies tables (`identity.users`). Foreign keys across schemas are allowed. Flyway keeps a single history (`public.flyway_schema_history`) for the whole database.
 
@@ -348,6 +364,7 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | `V1__create_schemas.sql` | Schemas `identity` and `sales` |
 | `V2__create_organizations.sql` | `identity.organizations(id, name)`, name unique |
 | `V3__create_users.sql` | `identity.users` with all its columns and the constraints listed under [Concepts](#users-and-roles): role check, SUPER_ADMIN ⇔ no organization, at most one SUPER_ADMIN, FK to `organizations` (`ON DELETE RESTRICT`), unique `username` plus a unique index on `lower(username)` |
+| `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale`, `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
 
 Rules: every entity change needs a new `V<n>__*.sql`, and a migration that was already applied is never edited.
 V1–V3 replace the earlier history (done before any real deployment existed): a database migrated with the old scripts fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
@@ -368,6 +385,7 @@ src/main/java/com/example/store
 │   │   └── PasswordHasher                  BCrypt rules (72 bytes, constant-time login)
 │   ├── organization/   organizations: controller → service → dao → repository
 │   └── bootstrap/      SuperAdminInitializer (always), DevDataSeeder (local profile)
+├── sales/              module "sales" (DB schema sales): Article, Sale 1—N Line; controller → service → dao → repository
 └── common/             shared by all modules: ApiException + ApiExceptionHandler (ProblemDetail errors)
 ```
 
@@ -378,7 +396,7 @@ Each module is a top-level package with its own DB schema; each feature package 
 - Run them with `./mvnw test`. Docker is required, because each run starts a throwaway `postgres:17` container through Testcontainers.
 - Integration tests extend `IntegrationTestSupport`:
   - full application, MockMvc with the real security filters, and the `test` profile (`src/test/resources/application-test.properties`);
-  - the database is reset to just the SUPER_ADMIN before each test;
+  - the database is reset to just the SUPER_ADMIN (no sales, no articles) before each test;
   - `bearer(user)` returns a real signed token.
 
 | Test class | Covers |
@@ -386,6 +404,7 @@ Each module is a top-level package with its own DB schema; each feature package 
 | `AuthControllerTests` | Login; token contents; malformed, tampered, foreign-key, expired, wrong-issuer and no-expiry tokens; deleted user cut-off; revocation on password change |
 | `UserControllerTests` | The full role × endpoint matrix for users: cross-organization 404s, last-ADMIN 409, validation |
 | `OrganizationControllerTests` | Organization CRUD, cascade delete of users, SUPER_ADMIN-only access |
+| `SaleControllerTests` | `GET /sales/{id}`: lines ordered by position, price kept at sale time, 404/400/401 |
 | `UserAccessPolicyTests` | Unit tests of the per-target rules |
 | `SuperAdminInitializerTests` | Bootstrap: creation, idempotency, inconsistent states |
 | `DevDataSeederTests` | Sample data shape and idempotency |
@@ -397,6 +416,7 @@ Each module is a top-level package with its own DB schema; each feature package 
 These are deliberately out of scope for now:
 
 - No refresh tokens. A client logs in again every hour.
+- Sales and articles don't belong to an organization yet: every authenticated user can read every sale.
 - No rate limiting or lockout on `POST /auth/login`.
 - No pagination on `GET /users` and `GET /organizations`.
 - Organization names are case-sensitive (`Organization_1` ≠ `organization_1`). Usernames are not.
