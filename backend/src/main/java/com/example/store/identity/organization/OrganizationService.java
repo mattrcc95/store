@@ -7,7 +7,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.store.common.ApiException;
-import com.example.store.identity.user.UserDao;
 
 // Only reachable by the SUPER_ADMIN (enforced in SecurityConfig).
 @Service
@@ -16,11 +15,8 @@ public class OrganizationService {
 
 	private final OrganizationDao organizationDao;
 
-	private final UserDao userDao;
-
-	public OrganizationService(OrganizationDao organizationDao, UserDao userDao) {
+	public OrganizationService(OrganizationDao organizationDao) {
 		this.organizationDao = organizationDao;
-		this.userDao = userDao;
 	}
 
 	@Transactional
@@ -45,15 +41,6 @@ public class OrganizationService {
 			organization.setName(request.name());
 		}
 		return OrganizationResponse.from(organization);
-	}
-
-	// Deletes the organization together with all its ADMIN and REGULAR users. Their tokens stop working
-	// immediately, because every request re-checks that the user still exists.
-	@Transactional
-	public void delete(UUID id) {
-		Organization organization = organizationDao.getByIdForUpdate(id);
-		userDao.deleteAllByOrganizationId(id);
-		organizationDao.delete(organization);
 	}
 
 	private void requireNameAvailable(String name) {

@@ -1,51 +1,69 @@
 package com.example.store.sales;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
-import java.util.Optional;
 import java.util.UUID;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import com.example.store.IntegrationTestSupport;
-import com.example.store.identity.organization.Organization;
 import com.example.store.identity.user.User;
 
+// Data from src/test/resources/sales/sales-fixture.sql (see its header for what it contains).
 class SaleControllerTests extends IntegrationTestSupport {
 
-	Article pen;
+	static final String ORG_A = "10000000-0000-0000-0000-00000000000a";
 
-	Article notebook;
+	static final String ORG_B = "10000000-0000-0000-0000-00000000000b";
 
-	User regular;
+	static final String ORG_C = "10000000-0000-0000-0000-00000000000c";
 
+	static final String SALE_A1 = "40000000-0000-0000-0000-0000000000a1";
+
+	static final String SALE_A2 = "40000000-0000-0000-0000-0000000000a2";
+
+	static final String SALE_B1 = "40000000-0000-0000-0000-0000000000b1";
+
+	static final String PEN = "30000000-0000-0000-0000-000000000001";
+
+	@Autowired
+	DataSource dataSource;
+
+	User adminA;
+
+	User regularA;
+
+	User adminB;
+
+	// Runs after the base class reset (superclass @BeforeEach methods run first); @Sql would run before it.
 	@BeforeEach
-	void setUp() {
-		pen = articleRepository.save(new Article("PEN", "Blue pen", new BigDecimal("2.50")));
-		notebook = articleRepository.save(new Article("NOTEBOOK", "A5 notebook", new BigDecimal("4.00")));
-		Organization organization = organization("organization_1");
-		regular = regular(organization, "regular.one");
+	void loadFixture() {
+		new ResourceDatabasePopulator(new ClassPathResource("sales/sales-fixture.sql")).execute(dataSource);
+		adminA = userRepository.findByUsername("admin.a").orElseThrow();
+		regularA = userRepository.findByUsername("regular.a").orElseThrow();
+		adminB = userRepository.findByUsername("admin.b").orElseThrow();
 	}
 
 	@Test
-	void returnsSaleWithLinesOrderedByPosition() throws Exception {
-		Sale sale = new Sale(LocalDateTime.of(2026, 10, 19, 10, 15, 30));
-		sale.addLine(new Line(2, notebook, 1)); // added out of order on purpose
-		sale.addLine(new Line(1, pen, 3));
-		sale = saleRepository.save(sale);
-
-		perform(regular, get("/sales/" + sale.getId()))
+	void returnsOwnSaleWithLinesOrderedByPosition() throws Exception {
+		perform(regularA, get("/sales/" + SALE_A1))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.id").value(sale.getId().toString()))
+				.andExpect(jsonPath("$.id").value(SALE_A1))
+				.andExpect(jsonPath("$.organizationId").value(ORG_A))
 				.andExpect(jsonPath("$.createdAt").value("2026-10-19T10:15:30"))
 				.andExpect(jsonPath("$.lines.length()").value(2))
 				.andExpect(jsonPath("$.lines[0].position").value(1))
-				.andExpect(jsonPath("$.lines[0].articleId").value(pen.getId().toString()))
+				.andExpect(jsonPath("$.lines[0].articleId").value(PEN))
 				.andExpect(jsonPath("$.lines[0].articleCode").value("PEN"))
 				.andExpect(jsonPath("$.lines[0].articleDescription").value("Blue pen"))
 				.andExpect(jsonPath("$.lines[0].quantity").value(3))
@@ -53,38 +71,123 @@ class SaleControllerTests extends IntegrationTestSupport {
 				.andExpect(jsonPath("$.lines[0].total").value(7.5))
 				.andExpect(jsonPath("$.lines[1].position").value(2))
 				.andExpect(jsonPath("$.lines[1].articleCode").value("NOTEBOOK"));
+		perform(adminA, get("/sales/" + SALE_A1)).andExpect(status().isOk());
 	}
 
 	@Test
 	void linesKeepThePriceOfTheSaleWhenTheArticlePriceChanges() throws Exception {
-		Sale sale = new Sale(LocalDateTime.now());
-		sale.addLine(new Line(1, pen, 2));
-		sale = saleRepository.save(sale);
+		Article pen = articleRepository.findById(UUID.fromString(PEN)).orElseThrow();
 		pen.setPrice(new BigDecimal("9.99"));
 		articleRepository.save(pen);
 
-		perform(regular, get("/sales/" + sale.getId()))
+		perform(regularA, get("/sales/" + SALE_A1))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.lines[0].priceAtSaleTime").value(2.5))
-				.andExpect(jsonPath("$.lines[0].total").value(5.0));
+				.andExpect(jsonPath("$.lines[0].total").value(7.5));
+		perform(regularA, get("/sales/" + SALE_A2)) // sold at 2.00, before the fixture's current 2.50
+				.andExpect(jsonPath("$.lines[0].priceAtSaleTime").value(2.0))
+				.andExpect(jsonPath("$.lines[0].total").value(4.0));
+	}
+
+	@Test
+	void saleOfAnotherOrganizationIs404() throws Exception {
+		perform(regularA, get("/sales/" + SALE_B1)).andExpect(status().isNotFound());
+		perform(adminA, get("/sales/" + SALE_B1)).andExpect(status().isNotFound());
+		perform(adminB, get("/sales/" + SALE_A1)).andExpect(status().isNotFound());
+	}
+
+	@Test
+	void superAdminSeesSalesOfAnyOrganization() throws Exception {
+		perform(superAdmin(), get("/sales/" + SALE_A1))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.organizationId").value(ORG_A));
+		perform(superAdmin(), get("/sales/" + SALE_B1))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.organizationId").value(ORG_B));
 	}
 
 	@Test
 	void unknownSaleIs404() throws Exception {
-		perform(regular, get("/sales/" + UUID.randomUUID()))
-				.andExpect(status().isNotFound());
+		perform(regularA, get("/sales/" + UUID.randomUUID())).andExpect(status().isNotFound());
+		perform(superAdmin(), get("/sales/" + UUID.randomUUID())).andExpect(status().isNotFound());
 	}
 
 	@Test
 	void malformedIdIs400() throws Exception {
-		perform(regular, get("/sales/not-a-uuid"))
+		perform(regularA, get("/sales/not-a-uuid")).andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void listsTheSalesOfTheOwnOrganizationNewestFirst() throws Exception {
+		for (User user : new User[] { adminA, regularA }) {
+			perform(user, get("/sales"))
+					.andExpect(status().isOk())
+					.andExpect(jsonPath("$.length()").value(2))
+					.andExpect(jsonPath("$[0].id").value(SALE_A2))
+					.andExpect(jsonPath("$[0].lines.length()").value(2))
+					.andExpect(jsonPath("$[0].lines[1].articleCode").value("STAPLER"))
+					.andExpect(jsonPath("$[1].id").value(SALE_A1))
+					.andExpect(jsonPath("$[1].lines.length()").value(2))
+					.andExpect(jsonPath("$[1].lines[0].articleCode").value("PEN"));
+		}
+		perform(adminB, get("/sales"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].id").value(SALE_B1))
+				.andExpect(jsonPath("$[0].lines[0].total").value(20.0));
+	}
+
+	@Test
+	void adminAndRegularMustNotPassAnOrganization() throws Exception {
+		for (String organizationId : new String[] { ORG_A, ORG_B }) {
+			perform(regularA, get("/sales").param("organizationId", organizationId))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.errors.organizationId").exists());
+			perform(adminA, get("/sales").param("organizationId", organizationId))
+					.andExpect(status().isBadRequest());
+		}
+	}
+
+	@Test
+	void superAdminListsTheSalesOfTheGivenOrganization() throws Exception {
+		perform(superAdmin(), get("/sales").param("organizationId", ORG_A))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(2))
+				.andExpect(jsonPath("$[0].id").value(SALE_A2))
+				.andExpect(jsonPath("$[1].id").value(SALE_A1));
+		perform(superAdmin(), get("/sales").param("organizationId", ORG_B))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].id").value(SALE_B1));
+		perform(superAdmin(), get("/sales").param("organizationId", ORG_C))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	@Test
+	void superAdminMustPassAnExistingOrganization() throws Exception {
+		perform(superAdmin(), get("/sales"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.organizationId").value("it is required"));
+		perform(superAdmin(), get("/sales").param("organizationId", UUID.randomUUID().toString()))
+				.andExpect(status().isNotFound());
+		perform(superAdmin(), get("/sales").param("organizationId", "not-a-uuid"))
 				.andExpect(status().isBadRequest());
 	}
 
 	@Test
+	void salesCannotBeDeletedThroughTheApi() throws Exception {
+		for (User user : new User[] { superAdmin(), adminA, regularA }) {
+			perform(user, delete("/sales/" + SALE_A1)).andExpect(status().isMethodNotAllowed());
+		}
+
+		perform(regularA, get("/sales/" + SALE_A1)).andExpect(status().isOk());
+	}
+
+	@Test
 	void requiresAuthentication() throws Exception {
-		mockMvc.perform(get("/sales/" + UUID.randomUUID()))
-				.andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/sales/" + SALE_A1)).andExpect(status().isUnauthorized());
+		mockMvc.perform(get("/sales")).andExpect(status().isUnauthorized());
 	}
 
 }

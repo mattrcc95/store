@@ -91,10 +91,10 @@ The app **refuses to start** if the JWT secret is missing or too short, or if th
 
 An organization is a group of users, for example a shop or a company using the store. It has an `id` (UUID) and a unique `name`.
 
-- Only the SUPER_ADMIN creates, renames and deletes organizations.
+- Only the SUPER_ADMIN creates and renames organizations.
+- **Organizations can't be deleted through the API.** They are removed only manually in the database, together with everything that references them (see [Purging an organization](#purging-an-organization-manual-only)).
 - A new organization starts empty. The SUPER_ADMIN then gives it its first ADMIN.
-- Once it has an ADMIN, an organization **always keeps at least one**. Deleting the last ADMIN is refused (409). The only way to remove it is deleting the whole organization.
-- **Deleting an organization deletes all of its users** (ADMINs and REGULARs) in the same transaction. Their tokens stop working immediately.
+- Once it has an ADMIN, an organization **always keeps at least one**. Deleting the last ADMIN is refused (409): add another ADMIN first.
 - An organization may contain only ADMINs. There is no minimum number of REGULARs.
 
 ### Users and roles
@@ -116,7 +116,7 @@ Invariants enforced by the **database**, not only by code:
 - There is at most one SUPER_ADMIN (partial unique index).
 - The SUPER_ADMIN has no organization, and every other user has one (CHECK constraint).
 - `role` is one of the three values (CHECK constraint).
-- An organization with users can't be deleted behind the application's back (foreign key `ON DELETE RESTRICT`).
+- An organization with users or sales can't be deleted with a plain `DELETE` (foreign keys `ON DELETE RESTRICT`): only by the [manual purge](#purging-an-organization-manual-only).
 
 Rules enforced by the application:
 
@@ -148,6 +148,8 @@ With the `local` profile, `DevDataSeeder` fills an **empty** database (no organi
 | organization_3 | charlotte.reed | thomas.barker, lucy.palmer, jack.spencer |
 | organization_4 | george.ellis | amelia.clarke, oliver.grant, hannah.price |
 | organization_5 | isabella.morgan | samuel.brooks, chloe.ward, benjamin.shaw |
+
+`DevArticleSeeder` (same profile) fills an **empty** catalog with 200 sample articles, shared by all organizations: 20 products × 10 colors, codes `ART-0001` … `ART-0200` (e.g. `ART-0001` = "Ballpoint pen, black", 1.20). Outside local development articles come from an external source. No sample sales are created.
 
 ## Permissions
 
@@ -304,14 +306,21 @@ All request and response bodies are JSON. Every endpoint except login requires `
 | `GET /organizations` | | 200, sorted by name | |
 | `GET /organizations/{id}` | | 200 | 404 |
 | `PATCH /organizations/{id}` | `{name}` | 200 (rename) | 404 · 409 name taken |
-| `DELETE /organizations/{id}` | | 204: the organization **and all its users** are deleted | 404 |
 
-### Sales (any authenticated user)
+There is no `DELETE /organizations/{id}` (405): see [Purging an organization](#purging-an-organization-manual-only).
+
+### Sales
+
+Every sale belongs to an organization (`organizationId`); its lines belong to it through the sale. Articles are shared by all organizations.
+
+- ADMIN and REGULAR see the sales of their own organization. A sale of another organization is 404.
+- SUPER_ADMIN sees the sales of any organization.
+- **Sales and lines are permanent**: nobody can delete them, through the API (no endpoint, `DELETE /sales/{id}` is 405) or in the database. They are removed only together with their organization, by the manual purge.
 
 `SaleResponse` is the sale with its lines, ordered by `position`, loaded in a single query:
 
 ```json
-{ "id": "…", "createdAt": "2026-10-19T10:15:30",
+{ "id": "…", "organizationId": "…", "createdAt": "2026-10-19T10:15:30",
   "lines": [ { "id": "…", "position": 1, "articleId": "…", "articleCode": "PEN", "articleDescription": "Blue pen",
                "quantity": 3, "priceAtSaleTime": 2.50, "total": 7.50 } ] }
 ```
@@ -320,7 +329,9 @@ All request and response bodies are JSON. Every endpoint except login requires `
 
 | Method & path | Body | Success | Notable errors |
 |---|---|---|---|
-| `GET /sales/{id}` | | 200 | 404 · 400 malformed id |
+| `GET /sales` | | 200: sales of the caller's organization, newest first (ADMIN, REGULAR) | 400 `organizationId` passed |
+| `GET /sales?organizationId=…` | | 200: sales of that organization, newest first (SUPER_ADMIN) | 400 `organizationId` missing or malformed · 404 unknown organization |
+| `GET /sales/{id}` | | 200 | 404 (also for another organization's sale) · 400 malformed id |
 
 ## Errors
 
@@ -365,9 +376,33 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | `V2__create_organizations.sql` | `identity.organizations(id, name)`, name unique |
 | `V3__create_users.sql` | `identity.users` with all its columns and the constraints listed under [Concepts](#users-and-roles): role check, SUPER_ADMIN ⇔ no organization, at most one SUPER_ADMIN, FK to `organizations` (`ON DELETE RESTRICT`), unique `username` plus a unique index on `lower(username)` |
 | `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale`, `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
+| `V5__sales_organization_and_permanence.sql` | `sales.sale.organization_id` (NOT NULL, FK to `identity.organizations` `ON DELETE RESTRICT`), index on `(organization_id, created_at)`; triggers rejecting `DELETE`/`TRUNCATE` on `sales.sale` and `sales.line` (`public.forbid_delete()`); functions `identity.purge_organization` / `identity.purge_rows` (see [Purging an organization](#purging-an-organization-manual-only)) |
 
 Rules: every entity change needs a new `V<n>__*.sql`, and a migration that was already applied is never edited.
 V1–V3 replace the earlier history (done before any real deployment existed): a database migrated with the old scripts fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
+
+### Purging an organization (manual only)
+
+No endpoint deletes an organization. It is done by hand in the database:
+
+```sql
+SELECT * FROM identity.purge_organization('<organization id>');
+```
+
+In one transaction (all or nothing), it deletes the organization and **every row that references it, directly or through other tables**: today its users, its sales and their lines. The deleted users' tokens stop working immediately, because every request re-checks that the user still exists.
+
+- The tables are not listed anywhere: at run time the purge walks the foreign keys in the Postgres catalog, starting from `identity.organizations`, and deletes the deepest rows first. A table added later is purged automatically.
+- Foreign keys `ON DELETE SET NULL` / `SET DEFAULT` are not followed: those rows are kept and Postgres clears the reference.
+- Only references *towards* the organization are followed: the articles that lines point to stay.
+- A cycle of foreign keys (e.g. a self-referencing table) makes the purge fail with "cyclic foreign keys", and nothing is deleted. Such a table will need explicit handling.
+- It returns the deleted rows per table (`identity.organizations | 1`, `identity.users | 4`, `sales.line | …`, `sales.sale | …`). An unknown id deletes nothing.
+
+Everything else stays protected:
+
+- A plain `DELETE FROM identity.organizations` fails while anything references the organization (all foreign keys to it are `RESTRICT`).
+- `DELETE` / `TRUNCATE` on `sales.sale` and `sales.line` fail with SQLSTATE `23001` ("rows are permanent"). The triggers let a `DELETE` through only while the purge runs: it sets the transaction-local flag `store.purging_organization` and switches it off before returning.
+- Only the functions' owner (the role running the migrations) and superusers may run the purge: `EXECUTE` is revoked from `PUBLIC`.
+- This guards against bugs and manual mistakes, not against the table owner (who can disable triggers or set the flag). In a deployment the application's database role must not own the tables and must have no `DELETE` on `sales.*`.
 
 ## Project structure
 
@@ -386,6 +421,7 @@ src/main/java/com/example/store
 │   ├── organization/   organizations: controller → service → dao → repository
 │   └── bootstrap/      SuperAdminInitializer (always), DevDataSeeder (local profile)
 ├── sales/              module "sales" (DB schema sales): Article, Sale 1—N Line; controller → service → dao → repository
+│   └── bootstrap/      DevArticleSeeder (local profile)
 └── common/             shared by all modules: ApiException + ApiExceptionHandler (ProblemDetail errors)
 ```
 
@@ -396,18 +432,20 @@ Each module is a top-level package with its own DB schema; each feature package 
 - Run them with `./mvnw test`. Docker is required, because each run starts a throwaway `postgres:17` container through Testcontainers.
 - Integration tests extend `IntegrationTestSupport`:
   - full application, MockMvc with the real security filters, and the `test` profile (`src/test/resources/application-test.properties`);
-  - the database is reset to just the SUPER_ADMIN (no sales, no articles) before each test;
+  - the database is reset to just the SUPER_ADMIN (no sales, no articles) before each test, by purging every organization with `identity.purge_organization` (sales can't be deleted any other way) and then deleting the articles;
   - `bearer(user)` returns a real signed token.
 
 | Test class | Covers |
 |---|---|
 | `AuthControllerTests` | Login; token contents; malformed, tampered, foreign-key, expired, wrong-issuer and no-expiry tokens; deleted user cut-off; revocation on password change |
 | `UserControllerTests` | The full role × endpoint matrix for users: cross-organization 404s, last-ADMIN 409, validation |
-| `OrganizationControllerTests` | Organization CRUD, cascade delete of users, SUPER_ADMIN-only access |
-| `SaleControllerTests` | `GET /sales/{id}`: lines ordered by position, price kept at sale time, 404/400/401 |
+| `OrganizationControllerTests` | Organization CRUD, no delete through the API (405), SUPER_ADMIN-only access |
+| `OrganizationPurgeTests` | `identity.purge_organization` directly: per-table counts, nothing else touched, unknown id, purged users' tokens rejected, `EXECUTE` not granted to `PUBLIC`, tables created later (new schema, two levels deep, composite key, below `sales.sale`, `SET NULL` kept), cycle aborts with nothing deleted |
+| `PermanentSalesTests` | Plain SQL `DELETE`/`TRUNCATE` on sales and lines rejected, direct organization delete rejected, purge flag doesn't outlive the purge |
+| `SaleControllerTests` | `GET /sales` and `GET /sales/{id}` per role, on the SQL fixture `src/test/resources/sales/sales-fixture.sql` (3 organizations, 3 sales): organization scoping, ordering, price kept at sale time, 404/400/401, `DELETE` 405 |
 | `UserAccessPolicyTests` | Unit tests of the per-target rules |
 | `SuperAdminInitializerTests` | Bootstrap: creation, idempotency, inconsistent states |
-| `DevDataSeederTests` | Sample data shape and idempotency |
+| `DevDataSeederTests`, `DevArticleSeederTests` | Sample data shape and idempotency |
 | `CorsTests` | Preflight and actual requests from allowed and foreign origins |
 | `HttpsRequirementTests` | With `require-https=true`: HTTP redirected, HTTPS served with HSTS. Runs in its own Spring context. |
 
@@ -416,7 +454,7 @@ Each module is a top-level package with its own DB schema; each feature package 
 These are deliberately out of scope for now:
 
 - No refresh tokens. A client logs in again every hour.
-- Sales and articles don't belong to an organization yet: every authenticated user can read every sale.
+- No pagination on `GET /sales`.
 - No rate limiting or lockout on `POST /auth/login`.
 - No pagination on `GET /users` and `GET /organizations`.
 - Organization names are case-sensitive (`Organization_1` ≠ `organization_1`). Usernames are not.

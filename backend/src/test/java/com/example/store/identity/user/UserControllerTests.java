@@ -318,7 +318,7 @@ class UserControllerTests extends IntegrationTestSupport {
 
 		perform(superAdmin, delete("/users/{id}", admin2.getId()))
 				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.detail").value(containsString("DELETE /organizations/")));
+				.andExpect(jsonPath("$.detail").value(containsString("add another ADMIN first")));
 		assertThat(userRepository.existsById(admin2.getId())).isTrue();
 
 		User secondAdmin = admin(org2, "admin2b");

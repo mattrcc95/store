@@ -42,8 +42,4 @@ public class OrganizationDao {
 		return repository.count();
 	}
 
-	public void delete(Organization organization) {
-		repository.delete(organization);
-	}
-
 }

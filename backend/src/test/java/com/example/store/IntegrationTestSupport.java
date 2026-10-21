@@ -1,5 +1,9 @@
 package com.example.store;
 
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -7,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,16 +65,18 @@ public abstract class IntegrationTestSupport {
 	protected PasswordEncoder passwordEncoder;
 
 	@Autowired
+	protected JdbcTemplate jdbc;
+
+	@Autowired
 	private TokenService tokenService;
 
 	@BeforeEach
 	void resetDatabase() {
-		saleRepository.deleteAllInBatch(); // lines go with their sale (ON DELETE CASCADE)
+		// Sales and lines can't be deleted directly (V5 triggers): every organization goes through the database
+		// purge, taking its users, sales and lines with it. Every user except the SUPER_ADMIN belongs to an
+		// organization, so only the articles are left.
+		organizationRepository.findAll().forEach(organization -> purgeOrganization(organization.getId()));
 		articleRepository.deleteAllInBatch();
-		userRepository.deleteAll(userRepository.findAll().stream()
-				.filter(user -> user.getRole() != Role.SUPER_ADMIN)
-				.toList());
-		organizationRepository.deleteAll();
 		User superAdmin = superAdmin();
 		if (!passwordEncoder.matches(SUPER_ADMIN_PASSWORD, superAdmin.getPasswordHash())) {
 			superAdmin.changePassword(passwordEncoder.encode(SUPER_ADMIN_PASSWORD));
@@ -78,6 +85,14 @@ public abstract class IntegrationTestSupport {
 		if (passwordHash == null) {
 			passwordHash = passwordEncoder.encode(PASSWORD);
 		}
+	}
+
+	// identity.purge_organization, as it is run manually (the API exposes no way to delete an organization).
+	// Returns the deleted rows per table.
+	protected Map<String, Long> purgeOrganization(UUID organizationId) {
+		return jdbc.queryForList("SELECT table_name, deleted FROM identity.purge_organization(?)", organizationId)
+				.stream()
+				.collect(Collectors.toMap(row -> (String) row.get("table_name"), row -> (Long) row.get("deleted")));
 	}
 
 	protected User superAdmin() {

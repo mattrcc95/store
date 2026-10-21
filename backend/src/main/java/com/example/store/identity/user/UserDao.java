@@ -63,8 +63,4 @@ public class UserDao {
 		repository.delete(user);
 	}
 
-	public void deleteAllByOrganizationId(UUID organizationId) {
-		repository.deleteAllByOrganizationId(organizationId);
-	}
-
 }

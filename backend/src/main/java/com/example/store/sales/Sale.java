@@ -13,10 +13,16 @@ public class Sale {
     @Column(name = "sale_id")
     private UUID id;
 
+    // Plain id instead of a @ManyToOne Organization: the sales module doesn't map identity's entities
+    // (the database still enforces the foreign key).
+    @Column(nullable = false, updatable = false, name = "organization_id")
+    private UUID organizationId;
+
     @Column(nullable = false, name = "created_at")
     private LocalDateTime createdAt;
 
-    @OneToMany(mappedBy = "sale", cascade = CascadeType.ALL, orphanRemoval = true)
+    // Lines are saved with their sale and never deleted (V5 triggers): no REMOVE cascade, no orphanRemoval.
+    @OneToMany(mappedBy = "sale", cascade = { CascadeType.PERSIST, CascadeType.MERGE })
     @OrderBy("position")
     private List<Line> lines = new ArrayList<>();
 
@@ -24,12 +30,17 @@ public class Sale {
         // required by JPA
     }
 
-    public Sale(LocalDateTime createdAt) {
+    public Sale(UUID organizationId, LocalDateTime createdAt) {
+        this.organizationId = organizationId;
         this.createdAt = createdAt;
     }
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getOrganizationId() {
+        return organizationId;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -43,10 +54,5 @@ public class Sale {
     public void addLine(Line line) {
         lines.add(line);
         line.setSale(this);
-    }
-
-    public void removeLine(Line line) {
-        lines.remove(line);
-        line.setSale(null);
     }
 }
