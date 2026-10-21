@@ -15,7 +15,7 @@ public interface ArticleRepository extends JpaRepository<Article, UUID> {
 	List<Article> findByCodeGreaterThanOrderByCodeAsc(String code, Limit limit);
 
 	// Search: pattern is an ILIKE pattern ('%term%', wildcards in the term escaped with '!'), served by the
-	// trigram indexes on description and code (V4).
+	// trigram indexes on description and code (V5).
 	@Query("""
 			select a from Article a
 			where a.description ilike :pattern escape '!' or a.code ilike :pattern escape '!'
