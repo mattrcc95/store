@@ -30,4 +30,21 @@ public class ArticleDao {
 				: repository.findByCodeGreaterThanOrderByCodeAsc(afterCode, Limit.of(limit));
 	}
 
+	// Same as findChunk, restricted to the articles whose description or code contains the term (any case).
+	public List<Article> searchChunk(String term, String afterCode, int limit) {
+		return afterCode == null
+				? repository.search(containsPattern(term), Limit.of(limit))
+				: repository.searchAfter(containsPattern(term), afterCode, Limit.of(limit));
+	}
+
+	public long countMatching(String term) {
+		return repository.countMatching(containsPattern(term));
+	}
+
+	// '%term%' with the term's own LIKE wildcards escaped by '!' (the queries' ESCAPE character), so "50%" or
+	// "a_b" are searched literally.
+	private static String containsPattern(String term) {
+		return "%" + term.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+	}
+
 }

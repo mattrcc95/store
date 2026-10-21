@@ -18,14 +18,18 @@ public class ArticleService {
 		this.articleDao = articleDao;
 	}
 
-	// Without a cursor: the first chunk plus the total. With one: the articles after that code.
-	public ArticleChunkResponse findChunk(String after) {
+	// Without a cursor: the first chunk plus the total. With one: the articles after that code. A non-blank
+	// query keeps only the articles whose description or code contains it (any case); total then counts those.
+	public ArticleChunkResponse findChunk(String query, String after) {
+		String term = query == null || query.isBlank() ? null : query.strip();
 		// One extra row tells whether another chunk follows, without counting.
-		List<Article> articles = articleDao.findChunk(after, CHUNK_SIZE + 1);
+		List<Article> articles = term == null
+				? articleDao.findChunk(after, CHUNK_SIZE + 1)
+				: articleDao.searchChunk(term, after, CHUNK_SIZE + 1);
 		boolean hasNext = articles.size() > CHUNK_SIZE;
 		List<ArticleResponse> items = articles.stream().limit(CHUNK_SIZE).map(ArticleResponse::from).toList();
 		String nextCursor = hasNext ? items.get(items.size() - 1).code() : null;
-		Long total = after == null ? articleDao.count() : null;
+		Long total = after != null ? null : term == null ? articleDao.count() : articleDao.countMatching(term);
 		return new ArticleChunkResponse(items, nextCursor, total);
 	}
 

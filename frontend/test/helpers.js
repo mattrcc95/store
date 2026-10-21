@@ -12,13 +12,14 @@ export function fakeJwt(claims) {
 }
 
 // Replaces fetch with a fake backend: routes map "METHOD /path" to { status, body } or to a function
-// (requestBody) => { status, body }. Unknown routes fail the test. Returns the mock to inspect the calls.
+// (requestBody) => { status, body } or a promise of it (to answer later). Unknown routes fail the test. Returns
+// the mock to inspect the calls.
 export function fakeBackend(routes) {
 	const fetchMock = vi.fn(async (url, init = {}) => {
 		const key = `${init.method ?? 'GET'} ${new URL(url).pathname}${new URL(url).search}`;
 		const route = routes[key];
 		if (!route) throw new Error(`Unexpected request: ${key}`);
-		const { status = 200, body } = typeof route === 'function' ? route(init.body && JSON.parse(init.body)) : route;
+		const { status = 200, body } = await (typeof route === 'function' ? route(init.body && JSON.parse(init.body)) : route);
 		return new Response(status === 204 ? null : JSON.stringify(body), {
 			status,
 			headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' },
