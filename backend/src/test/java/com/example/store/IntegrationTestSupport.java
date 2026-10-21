@@ -72,9 +72,9 @@ public abstract class IntegrationTestSupport {
 
 	@BeforeEach
 	void resetDatabase() {
-		// Sales and lines can't be deleted directly (V5 triggers): every organization goes through the database
-		// purge, taking its users, sales and lines with it. Every user except the SUPER_ADMIN belongs to an
-		// organization, so only the articles are left.
+		// Every organization goes through the database purge (exercising it in every test), taking its users,
+		// sales and lines with it. Every user except the SUPER_ADMIN belongs to an organization, so only the
+		// articles are left.
 		organizationRepository.findAll().forEach(organization -> purgeOrganization(organization.getId()));
 		articleRepository.deleteAllInBatch();
 		User superAdmin = superAdmin();

@@ -9,12 +9,19 @@ CREATE TABLE sales.article (
     CONSTRAINT ck_article_price CHECK (price >= 0)
 );
 
--- Sale header; its lines live in sales.line.
+-- Sale header; its lines live in sales.line. Every sale belongs to the organization whose user made it; its
+-- lines belong to it through sale_id.
 CREATE TABLE sales.sale (
-    sale_id    uuid         NOT NULL,
-    created_at timestamp(6) NOT NULL,
-    CONSTRAINT sale_pkey PRIMARY KEY (sale_id)
+    sale_id         uuid         NOT NULL,
+    organization_id uuid         NOT NULL,
+    created_at      timestamp(6) NOT NULL,
+    CONSTRAINT sale_pkey PRIMARY KEY (sale_id),
+    -- a plain DELETE of an organization that has sales fails: use identity.purge_organization (V2)
+    CONSTRAINT fk_sale_organization FOREIGN KEY (organization_id) REFERENCES identity.organizations (id) ON DELETE RESTRICT
 );
+
+-- serves "sales of an organization, newest first"
+CREATE INDEX ix_sale_organization_id_created_at ON sales.sale (organization_id, created_at);
 
 -- Lines of a sale: each belongs to exactly one sale and sells exactly one article.
 -- price_at_sale_time: the article price at sale time (later article price changes don't touch past sales).

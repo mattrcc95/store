@@ -20,7 +20,7 @@ import com.example.store.sales.Article;
 import com.example.store.sales.Line;
 import com.example.store.sales.Sale;
 
-// identity.purge_organization (V5), called directly: what it deletes, what it keeps, and that it finds
+// identity.purge_organization (V2), called directly: what it deletes, what it keeps, and that it finds
 // tables created after it (here in a throwaway schema purge_test, dropped after each test).
 class OrganizationPurgeTests extends IntegrationTestSupport {
 
