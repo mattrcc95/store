@@ -97,6 +97,32 @@ export async function goTo(hash) {
 	await settle();
 }
 
+// Replaces IntersectionObserver (happy-dom has none). The returned scrollToEnd() tells every observer still
+// watching that its target came into view, as scrolling down to it would.
+export function fakeIntersectionObserver() {
+	const observers = new Set();
+	vi.stubGlobal('IntersectionObserver', class {
+		constructor(callback) {
+			this.callback = callback;
+		}
+
+		observe(target) {
+			this.target = target;
+			observers.add(this);
+		}
+
+		disconnect() {
+			observers.delete(this);
+		}
+	});
+	return async function scrollToEnd() {
+		await act(() => {
+			for (const observer of [...observers]) observer.callback([{ isIntersecting: true, target: observer.target }]);
+		});
+		await settle();
+	};
+}
+
 // ---- queries ----
 
 export const texts = (root, selector) => [...root.querySelectorAll(selector)].map((element) => element.textContent.trim());

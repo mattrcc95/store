@@ -333,6 +333,26 @@ Every sale belongs to an organization (`organizationId`); its lines belong to it
 | `GET /sales?organizationId=…` | | 200: sales of that organization, newest first (SUPER_ADMIN) | 400 `organizationId` missing or malformed · 404 unknown organization |
 | `GET /sales/{id}` | | 200 | 404 (also for another organization's sale) · 400 malformed id |
 
+### Articles
+
+The catalog is shared by all organizations: every ADMIN and REGULAR sees all articles. The SUPER_ADMIN gets 403 (the catalog is for the store client).
+
+`GET /articles` returns the catalog in chunks of 20, sorted by `code`, for infinite scrolling. The first request has no cursor and also returns `total` (all articles):
+
+```json
+{ "items": [ { "id": "…", "code": "ART-0001", "description": "Ballpoint pen, black", "price": 1.20 } ],
+  "nextCursor": "ART-0020", "total": 200 }
+```
+
+The next chunk is `GET /articles?after=<nextCursor>`, which returns only `items` and `nextCursor`. Repeat until `nextCursor` is `null`.
+
+This is keyset pagination: each chunk is read as `code > :after ORDER BY code LIMIT 21` on the unique index of `code`, so it costs the same however far you scroll. Articles added or removed while someone scrolls don't cause duplicates or skipped rows. The one extra row tells whether another chunk follows. The total is counted only on the first request, not on every chunk.
+
+| Method & path | Body | Success | Notable errors |
+|---|---|---|---|
+| `GET /articles` | | 200: first chunk + `total` (ADMIN, REGULAR) | 403 SUPER_ADMIN |
+| `GET /articles?after=<code>` | | 200: the next chunk after that code | 403 SUPER_ADMIN |
+
 ## Errors
 
 Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) `application/problem+json` body:
@@ -445,6 +465,7 @@ Each module is a top-level package with its own DB schema; each feature package 
 | `OrganizationControllerTests` | Organization CRUD, no delete through the API (405), SUPER_ADMIN-only access |
 | `OrganizationPurgeTests` | `identity.purge_organization` directly: per-table counts, nothing else touched, unknown id, purged users' tokens rejected, `EXECUTE` not granted to `PUBLIC`, tables created later (new schema, two levels deep, composite key, below `sales.sale`, `SET NULL` kept), cycle aborts with nothing deleted |
 | `SaleControllerTests` | `GET /sales` and `GET /sales/{id}` per role, on the SQL fixture `src/test/resources/sales/sales-fixture.sql` (3 organizations, 3 sales): organization scoping, ordering, price kept at sale time, 404/400/401, `DELETE` 405 |
+| `ArticleControllerTests` | `GET /articles`: chunks of 20 in code order, cursor, total only on the first chunk, exactly-full last chunk, empty catalog, same catalog for every organization, 403 SUPER_ADMIN, 401 |
 | `UserAccessPolicyTests` | Unit tests of the per-target rules |
 | `SuperAdminInitializerTests` | Bootstrap: creation, idempotency, inconsistent states |
 | `DevDataSeederTests`, `DevArticleSeederTests` | Sample data shape and idempotency |

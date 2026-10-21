@@ -125,7 +125,8 @@ frontend/
 - **API client and session:** ProblemDetail errors, unreachable backend, refusing the wrong role at login, logout on 401 and when the token expires.
 - **Shared components:** only changed profile fields are sent, mismatched passwords are caught, backend field errors are shown, a password change logs out, the SUPER_ADMIN username is locked, the last-ADMIN explanation.
 - **Each app's role-based screens:**
-  - REGULAR sees only the profile, ADMIN the users of their organization, and each app refuses the other roles;
+  - REGULAR sees only the profile and the articles, ADMIN also the users of their organization, and each app refuses the other roles;
+  - the articles load chunk by chunk while scrolling (with a fake `IntersectionObserver`, which happy-dom lacks), stop at the last chunk and on an error;
   - organization counts, create, ADMIN creation, delete only after typing the name, user filter, no self-delete.
 
 `main.jsx` only renders `App.jsx` into the page, so the tests can import `App` without starting the app.
