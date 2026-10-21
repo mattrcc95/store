@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	click, fakeBackend, fill, formWithTitle, goTo, loginResponse, mount, sentBodies, settle, submit, texts, type,
+	click, fakeBackend, fill, formWithTitle, goTo, loginResponse, mount, sentBodies, settle, submit, texts,
 } from '../../test/helpers.js';
 import { App } from './App.jsx';
 
@@ -82,30 +82,6 @@ describe('Master console', () => {
 
 		expect(sentBodies(fetchMock, 'POST', '/users')[0].organizationId).toBe('o1');
 		expect(root.querySelector('tbody a').getAttribute('href')).toBe('#/organizations/o1/users/u1');
-	});
-
-	it('deletes an organization only after its name is typed', async () => {
-		const root = mount(<App />);
-		const fetchMock = await logInAsSuperAdmin(root, {
-			'GET /organizations/o1': { body: ORG1 },
-			'GET /users?organizationId=o1': { body: [ADA, BEN] },
-			'DELETE /organizations/o1': { status: 204 },
-		});
-		await goTo('/organizations/o1');
-		const form = formWithTitle(root, 'Delete organization');
-		const button = form.querySelector('button.danger');
-
-		expect(form.querySelector('p').textContent).toContain('all its 2 user(s)');
-		expect(button.disabled).toBe(true);
-		await type(form.querySelector('input'), 'organization');
-		expect(button.disabled).toBe(true);
-		await type(form.querySelector('input'), 'organization_1');
-		expect(button.disabled).toBe(false);
-
-		await submit(form);
-
-		expect(sentBodies(fetchMock, 'DELETE', '/organizations/o1')).toEqual([null]);
-		expect(location.hash).toBe('#/organizations');
 	});
 
 	it('filters all users by organization', async () => {

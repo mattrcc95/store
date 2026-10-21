@@ -115,7 +115,6 @@ function OrganizationPage({ id }) {
 					<NameForm title="Rename" button="Rename" initial={organization.name}
 						save={(name) => api(`/organizations/${id}`, { method: 'PATCH', body: { name } })}
 						onSaved={data.reload} />
-					<DeleteOrganization organization={organization} userCount={users.length} />
 				</Page>
 			)}
 		</Loaded>
@@ -141,33 +140,6 @@ function NameForm({ title, button, initial = '', save, onSaved }) {
 			<div class="row">
 				<Field label="Name" {...field('name')} error={error?.fieldErrors.name} />
 				<button disabled={busy}>{button}</button>
-			</div>
-		</form>
-	);
-}
-
-// Deleting an organization deletes all its users too: confirmed by typing its name.
-function DeleteOrganization({ organization, userCount }) {
-	const { error, busy, run } = useSubmit();
-	const [typed, setTyped] = useState('');
-	const remove = (e) => {
-		e.preventDefault();
-		run(async () => {
-			await api(`/organizations/${organization.id}`, { method: 'DELETE' });
-			navigate('/organizations');
-		});
-	};
-	return (
-		<form class="card" onSubmit={remove}>
-			<h2>Delete organization</h2>
-			<p>
-				This permanently deletes <strong>{organization.name}</strong> and <strong>all its {userCount} user(s)</strong>,
-				who are logged out immediately. Type the organization name to confirm.
-			</p>
-			<ErrorBanner error={error} />
-			<div class="row">
-				<Field label="Organization name" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} />
-				<button class="danger" disabled={busy || typed !== organization.name}>Delete organization</button>
 			</div>
 		</form>
 	);
