@@ -4,8 +4,9 @@
 --   users         admin.a / regular.a in A, admin.b / regular.b in B (tests issue tokens directly, so the
 --                 password hash is never checked)
 --   articles      PEN 2.50, NOTEBOOK 4.00, STAPLER 8.50 (current prices)
---   sales         A1 (2026-10-19, 2 lines), A2 (2026-10-20, 2 lines, PEN sold at the older price 2.00),
---                 B1 (2026-10-18, 1 line)
+--   sales         A1 (2026-10-19, 2 lines, by Rita Regular), A2 (2026-10-20, 2 lines, PEN sold at the older
+--                 price 2.00, by Ann Admin), B1 (2026-10-18, 1 line, by Bob Admin); header totals and line counts
+--                 match the lines
 
 INSERT INTO identity.organizations (id, name) VALUES
     ('10000000-0000-0000-0000-00000000000a', 'fixture_org_a'),
@@ -23,10 +24,10 @@ INSERT INTO sales.article (article_id, code, description, price) VALUES
     ('30000000-0000-0000-0000-000000000002', 'NOTEBOOK', 'A5 notebook', 4.00),
     ('30000000-0000-0000-0000-000000000003', 'STAPLER',  'Stapler',     8.50);
 
-INSERT INTO sales.sale (sale_id, organization_id, created_at) VALUES
-    ('40000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-00000000000a', '2026-10-19 10:15:30'),
-    ('40000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-00000000000a', '2026-10-20 09:00:00'),
-    ('40000000-0000-0000-0000-0000000000b1', '10000000-0000-0000-0000-00000000000b', '2026-10-18 17:45:00');
+INSERT INTO sales.sale (sale_id, organization_id, created_by, created_at, total, line_count) VALUES
+    ('40000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-00000000000a', 'Rita Regular', '2026-10-19 10:15:30', 11.50, 2),
+    ('40000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-00000000000a', 'Ann Admin',    '2026-10-20 09:00:00', 12.50, 2),
+    ('40000000-0000-0000-0000-0000000000b1', '10000000-0000-0000-0000-00000000000b', 'Bob Admin',    '2026-10-18 17:45:00', 20.00, 1);
 
 -- Inserted out of position order on purpose: responses must be ordered by position.
 INSERT INTO sales.line (line_id, sale_id, article_id, position, quantity, price_at_sale_time, total) VALUES

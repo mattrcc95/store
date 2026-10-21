@@ -71,6 +71,8 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 | Delete a REGULAR of own organization | | ✅ |
 | Articles: the whole catalog, loaded 20 at a time while scrolling, with the total and euro prices | ✅ | ✅ |
 | Article search: type a name or code, the list filters once typing pauses (250 ms) | ✅ | ✅ |
+| New sale: start one, add articles from a search dropdown (more matches load while scrolling inside it), choose the quantity in a modal with a live line total, edit or remove lines, then confirm closing. More than 20 pieces of an article are split over lines of at most 20. The sale in progress survives a page reload (`sessionStorage`, per user). | ✅ | ✅ |
+| Sale journal: the organization's sales, newest first, 20 at a time while scrolling (date, seller, lines, total). A click opens the sale with its lines and their price at sale time; a click on a line shows its article with the current sale price. | ✅ | ✅ |
 
 ### Master console (SUPER_ADMIN)
 
@@ -89,7 +91,7 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
   - The app logs out by itself when the token expires (1 hour). The header shows when that happens.
   - When the backend rejects the token (401: expired, password changed, user or organization deleted), the app goes back to login with an explanation.
 - **Changing your password logs you out:** the backend revokes all your tokens.
-- **Errors are shown exactly as the backend sends them:** a message banner, plus per-field messages. Forms do no validation of their own, so every rule in the UI is the backend's.
+- **Errors are shown exactly as the backend sends them:** a message banner, plus per-field messages. Forms do no validation of their own, so every rule in the UI is the backend's. One exception: the new-sale quantity modal accepts only whole numbers ≥ 1, since it computes the line total and the split into lines of 20 locally.
 - **Every password field** (login, creating a user, changing your own password) has the usual **eye icon** inside it: click it to see what you typed, click again to hide it.
 - The client never displays technical user ids (not even on your own profile). It still uses them in its URLs and requests. The master console shows them.
 
@@ -113,7 +115,9 @@ frontend/
 │   ├── ui.jsx          login, layout, profile, user list/detail, create-user form
 │   ├── style.css
 │   └── *.test.js(x)    tests of the API client/session and the shared components
-├── client/             index.html, vite.config.js, src/App.jsx (+ App.test.jsx), src/main.jsx
+├── client/             index.html, vite.config.js, src/main.jsx, src/App.jsx (routes, users, articles),
+│                       src/sales.jsx (new sale, sale journal), src/lists.js (chunked lists, search pause)
+│                       and their tests
 ├── master-console/     same structure
 └── test/               test helpers (fake backend, fake JWT, render/type/click) and per-test cleanup
 ```
@@ -127,9 +131,11 @@ frontend/
 - **API client and session:** ProblemDetail errors, unreachable backend, refusing the wrong role at login, logout on 401 and when the token expires.
 - **Shared components:** only changed profile fields are sent, mismatched passwords are caught, backend field errors are shown, a password change logs out, the SUPER_ADMIN username is locked, the last-ADMIN explanation.
 - **Each app's role-based screens:**
-  - REGULAR sees only the profile and the articles, ADMIN also the users of their organization, and each app refuses the other roles;
+  - REGULAR sees the sales tabs, the articles and the profile, ADMIN also the users of their organization, and each app refuses the other roles;
   - the articles load chunk by chunk while scrolling (with a fake `IntersectionObserver`, which happy-dom lacks), stop at the last chunk and on an error;
   - the article search sends one request per typing pause (not per letter), scrolls its matches, and drops a late answer to an older search;
+  - new sale: splitting quantities over lines of at most 20; the dropdown scrolls its matches; the live line total; editing and removing lines; the sale survives a reload; closing sends only articles and quantities, then starts an empty sale; backend errors are shown on their line; discarding;
+  - sale journal: chunks while scrolling, no ids shown, the sale modal with price at sale time and, per line, the article's current sale price;
   - organization counts, create, ADMIN creation, delete only after typing the name, user filter, no self-delete.
 
 `main.jsx` only renders `App.jsx` into the page, so the tests can import `App` without starting the app.

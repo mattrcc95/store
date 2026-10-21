@@ -1,6 +1,8 @@
 package com.example.store.sales;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.UUID;
 
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,10 @@ public class ArticleDao {
 
 	public List<Article> saveAll(List<Article> articles) {
 		return repository.saveAll(articles);
+	}
+
+	public List<Article> findAllById(Collection<UUID> ids) {
+		return repository.findAllById(ids);
 	}
 
 	public long count() {
