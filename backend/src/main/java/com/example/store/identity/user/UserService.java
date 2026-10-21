@@ -98,7 +98,8 @@ public class UserService {
 		return UserResponse.from(user);
 	}
 
-	// An organization always keeps at least one ADMIN; it can only lose the last one by being deleted.
+	// An organization always keeps at least one ADMIN (it loses the last one only when purged manually in the
+	// database: organizations can't be deleted through the API).
 	// The organization row is locked first, so two concurrent deletions can't both see "one more ADMIN left".
 	@Transactional
 	public void delete(AuthenticatedUser actor, UUID id) {
@@ -110,7 +111,7 @@ public class UserService {
 			UUID organizationId = organizationDao.getByIdForUpdate(target.getOrganizationId()).getId();
 			if (userDao.countByOrganizationAndRole(organizationId, Role.ADMIN) <= 1) {
 				throw ApiException.conflict("User is the last ADMIN of organization " + organizationId
-						+ ": delete the organization instead (DELETE /organizations/" + organizationId + ")");
+						+ ": an organization always keeps at least one, add another ADMIN first");
 			}
 		}
 		userDao.delete(target);

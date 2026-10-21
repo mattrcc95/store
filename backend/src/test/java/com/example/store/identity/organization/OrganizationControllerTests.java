@@ -12,7 +12,6 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 
 import com.example.store.IntegrationTestSupport;
 import com.example.store.identity.user.User;
@@ -89,26 +88,16 @@ class OrganizationControllerTests extends IntegrationTestSupport {
 		assertThat(organizationRepository.findById(org1.getId()).orElseThrow().getName()).isEqualTo("renamed");
 	}
 
+	// Organizations are deleted only manually in the database (identity.purge_organization), never via the API.
 	@Test
-	void deletingOrganizationDeletesAllItsUsersAndCutsThemOff() throws Exception {
+	void organizationsCannotBeDeletedThroughTheApi() throws Exception {
 		User admin = admin(org1, "admin1");
-		User secondAdmin = admin(org1, "admin1b");
-		User regular = regular(org1, "regular1");
-		User otherOrgUser = regular(org2, "regular2");
-		String adminToken = bearer(admin);
 
-		perform(superAdmin, delete("/organizations/{id}", org1.getId())).andExpect(status().isNoContent());
+		perform(superAdmin, delete("/organizations/{id}", org1.getId())).andExpect(status().isMethodNotAllowed());
+		perform(admin, delete("/organizations/{id}", org1.getId())).andExpect(status().isForbidden());
 
-		assertThat(organizationRepository.existsById(org1.getId())).isFalse();
-		assertThat(userRepository.existsById(admin.getId())).isFalse();
-		assertThat(userRepository.existsById(secondAdmin.getId())).isFalse();
-		assertThat(userRepository.existsById(regular.getId())).isFalse();
-		assertThat(userRepository.existsById(otherOrgUser.getId())).isTrue();
-		assertThat(userRepository.existsById(superAdmin.getId())).isTrue();
-		mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, adminToken))
-				.andExpect(status().isUnauthorized());
-
-		perform(superAdmin, delete("/organizations/{id}", org1.getId())).andExpect(status().isNotFound());
+		assertThat(organizationRepository.existsById(org1.getId())).isTrue();
+		assertThat(userRepository.existsById(admin.getId())).isTrue();
 	}
 
 	@Test
@@ -122,7 +111,6 @@ class OrganizationControllerTests extends IntegrationTestSupport {
 			perform(user, post("/organizations"), "{\"name\":\"x\"}").andExpect(status().isForbidden());
 			perform(user, patch("/organizations/{id}", org1.getId()), "{\"name\":\"x\"}")
 					.andExpect(status().isForbidden());
-			perform(user, delete("/organizations/{id}", org1.getId())).andExpect(status().isForbidden());
 		}
 		mockMvc.perform(get("/organizations")).andExpect(status().isUnauthorized());
 

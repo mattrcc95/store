@@ -6,8 +6,6 @@ import java.util.UUID;
 
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
 
@@ -29,9 +27,5 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 	List<User> findAllByOrganization_IdAndRoleOrderByUsernameAsc(UUID organizationId, Role role);
 
 	long countByOrganization_IdAndRole(UUID organizationId, Role role);
-
-	@Modifying(flushAutomatically = true)
-	@Query("delete from User u where u.organization.id = :organizationId")
-	int deleteAllByOrganizationId(UUID organizationId);
 
 }
