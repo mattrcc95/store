@@ -1,0 +1,2 @@
+/* Master console accent. A file rather than an inline <style>: the deployed CSP allows only same-origin styles. */
+:root { --accent: #8b3fd9; }

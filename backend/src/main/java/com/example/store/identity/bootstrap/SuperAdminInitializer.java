@@ -16,7 +16,8 @@ import com.example.store.identity.user.PasswordHasher;
 import com.example.store.identity.user.User;
 import com.example.store.identity.user.UserDao;
 
-// Guarantees at every startup that the single SUPER_ADMIN exists and is the configured one (m.ricci).
+// Guarantees at every startup that the single SUPER_ADMIN exists and is the configured one
+// (store.super-admin.username).
 // Creates it on first start; afterwards does nothing, in particular never resets a password changed via
 // PATCH /users/me. Any inconsistency stops the application.
 @Component
@@ -43,7 +44,7 @@ public class SuperAdminInitializer implements ApplicationRunner {
 	public void run(ApplicationArguments args) {
 		String configured = properties.username();
 		if (configured == null || configured.isBlank()) {
-			throw new IllegalStateException("store.super-admin.username is not set");
+			throw new IllegalStateException("store.super-admin.username (env STORE_SUPER_ADMIN_USERNAME) is not set");
 		}
 		String username = User.normalizeUsername(configured);
 		Optional<User> superAdmin = userDao.findSuperAdmin();

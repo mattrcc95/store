@@ -37,7 +37,10 @@ Prerequisites: JDK 17 and Docker Desktop running. All commands below run from th
    # >= 32 characters, e.g. the output of: openssl rand -base64 48
    store.jwt.secret=<random secret>
 
-   # Only used to create the SUPER_ADMIN on first start (see "Bootstrap")
+   # The SUPER_ADMIN's username, checked at every startup (see "Bootstrap")
+   store.super-admin.username=m.ricci
+
+   # Only used to create the SUPER_ADMIN on first start
    store.super-admin.password=<your password>
    store.super-admin.name=<name>
    store.super-admin.surname=<surname>
@@ -77,13 +80,17 @@ Useful commands:
 | `store.jwt.secret` | `STORE_JWT_SECRET` | none | **Required**, at least 32 characters. Changing it invalidates every token. |
 | `store.jwt.ttl` | | `1h` | Token lifetime |
 | `store.jwt.issuer` | | `store` | `iss` claim, checked on every request |
-| `store.super-admin.username` | | `m.ricci` | The one SUPER_ADMIN |
+| `store.super-admin.username` | `STORE_SUPER_ADMIN_USERNAME` | none | **Required.** The one SUPER_ADMIN; not in the repository, so a deployment's admin login isn't public knowledge |
 | `store.super-admin.password` / `.name` / `.surname` | `STORE_SUPER_ADMIN_PASSWORD` / `_NAME` / `_SURNAME` | none | Required only while the SUPER_ADMIN doesn't exist yet |
 | `store.dev-seed.password` | | none | `local` profile only |
 | `store.security.cors-allowed-origins` | `STORE_CORS_ALLOWED_ORIGINS` | empty | Comma-separated browser origins allowed to call the API (see [CORS](#cors)) |
 | `store.security.require-https` | `STORE_REQUIRE_HTTPS` | `false` | **Set to `true` in every real deployment** (see [HTTPS](#https)) |
+| `server.port` | `PORT` | `8080` | Set by hosting platforms such as Render |
+| `spring.datasource.url` / `.username` / `.password` | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | from `compose.yaml` locally | Required in a deployment |
 
-The app **refuses to start** if the JWT secret is missing or too short, or if the SUPER_ADMIN has to be created but its password, name or surname is missing.
+The app **refuses to start** if the JWT secret is missing or too short, if the SUPER_ADMIN username is missing, or if the SUPER_ADMIN has to be created but its password, name or surname is missing.
+
+`application-local.properties` and `sample-curls.txt` never end up in a jar (excluded by `maven-jar-plugin`) or in the Docker image (`.dockerignore`), even when built on a machine that has them.
 
 ## Concepts
 
@@ -130,9 +137,10 @@ Rules enforced by the application:
 
 | Situation | What happens |
 |---|---|
-| No SUPER_ADMIN in the DB | Creates `m.ricci` from the configured password, name and surname. Fails startup if any of them is missing. |
-| `m.ricci` exists as SUPER_ADMIN | Nothing. A password changed later through the API is **not** overwritten. |
-| The SUPER_ADMIN has a different username, or `m.ricci` is a normal user | Startup fails with an explanation |
+| No username configured | Startup fails |
+| No SUPER_ADMIN in the DB | Creates it with the configured username (`m.ricci` locally and in tests), password, name and surname. Fails startup if any of them is missing. |
+| The configured user exists as SUPER_ADMIN | Nothing. A password changed later through the API is **not** overwritten. |
+| The SUPER_ADMIN has a different username, or the configured username belongs to a normal user | Startup fails with an explanation |
 
 ### Sample data (local profile only)
 
