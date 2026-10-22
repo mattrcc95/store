@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.example.store.IntegrationTestSupport;
 
@@ -66,6 +67,30 @@ class LoginRateLimitTests extends IntegrationTestSupport {
 		login(HOME, " Olivia ", PASSWORD).andExpect(status().isTooManyRequests());
 	}
 
+	// Behind Cloudflare (Render) every request may come from another edge server: the visitor is identified by
+	// CF-Connecting-IP (the header configured for the tests, as on Render), not by the connection.
+	@Test
+	void theVisitorIsCountedByTheProxyHeaderNotByTheConnection() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			viaCloudflare("172.70.0." + i, "203.0.113.10", null, "wrong-password")
+					.andExpect(status().isUnauthorized());
+		}
+
+		viaCloudflare("172.70.0.99", "203.0.113.10", null, PASSWORD).andExpect(status().isTooManyRequests());
+		viaCloudflare("172.70.0.99", "198.51.100.20", null, PASSWORD).andExpect(status().isOk());
+	}
+
+	// X-Forwarded-For can be written by the client: changing it on every attempt doesn't escape the limit.
+	@Test
+	void aForgedForwardedForDoesNotEscapeTheLimit() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			viaCloudflare("172.70.0.1", "203.0.113.10", "10.9.8." + i, "wrong-password")
+					.andExpect(status().isUnauthorized());
+		}
+
+		viaCloudflare("172.70.0.1", "203.0.113.10", "10.9.8.77", PASSWORD).andExpect(status().isTooManyRequests());
+	}
+
 	private void failures(String ip, String username, int count) throws Exception {
 		for (int i = 0; i < count; i++) {
 			login(ip, username, "wrong-password").andExpect(status().isUnauthorized());
@@ -80,6 +105,22 @@ class LoginRateLimitTests extends IntegrationTestSupport {
 				})
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"username\": \"" + username + "\", \"password\": \"" + password + "\"}"));
+	}
+
+	private ResultActions viaCloudflare(String edge, String visitor, String forwardedFor, String password)
+			throws Exception {
+		MockHttpServletRequestBuilder request = post("/auth/login")
+				.with(r -> {
+					r.setRemoteAddr(edge);
+					return r;
+				})
+				.header("CF-Connecting-IP", visitor)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"username\": \"olivia\", \"password\": \"" + password + "\"}");
+		if (forwardedFor != null) {
+			request.header("X-Forwarded-For", forwardedFor);
+		}
+		return mockMvc.perform(request);
 	}
 
 }

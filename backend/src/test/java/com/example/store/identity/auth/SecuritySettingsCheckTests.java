@@ -15,7 +15,7 @@ class SecuritySettingsCheckTests {
 
 	@Test
 	void developmentDefaultsAreWarnedOutsideLocalAndTest(CapturedOutput output) {
-		check(new SecurityProperties(List.of(), false), new MockEnvironment());
+		check(new SecurityProperties(List.of(), false, null), new MockEnvironment());
 
 		assertThat(output).contains("WARN").contains("STORE_REQUIRE_HTTPS is not true")
 				.contains("STORE_CORS_ALLOWED_ORIGINS is empty");
@@ -23,7 +23,7 @@ class SecuritySettingsCheckTests {
 
 	@Test
 	void deploymentSettingsAreNotWarned(CapturedOutput output) {
-		check(new SecurityProperties(List.of("https://client.example"), true), new MockEnvironment());
+		check(new SecurityProperties(List.of("https://client.example"), true, null), new MockEnvironment());
 
 		assertThat(output).doesNotContain("STORE_REQUIRE_HTTPS", "STORE_CORS_ALLOWED_ORIGINS");
 	}
@@ -33,7 +33,7 @@ class SecuritySettingsCheckTests {
 		MockEnvironment local = new MockEnvironment();
 		local.setActiveProfiles("local");
 
-		check(new SecurityProperties(List.of(), false), local);
+		check(new SecurityProperties(List.of(), false, null), local);
 
 		assertThat(output).doesNotContain("STORE_REQUIRE_HTTPS", "STORE_CORS_ALLOWED_ORIGINS");
 	}
