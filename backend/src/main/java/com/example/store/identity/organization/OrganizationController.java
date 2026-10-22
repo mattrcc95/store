@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.store.api.organization.OrganizationRequest;
+import com.example.store.api.organization.OrganizationResponse;
+
 // SUPER_ADMIN only (enforced in SecurityConfig). Organizations can't be deleted through the API: only manually
 // in the database, with identity.purge_organization (see the backend README).
 @RestController

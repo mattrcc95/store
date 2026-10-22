@@ -6,8 +6,12 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.example.store.identity.auth.AuthenticatedUser;
+import com.example.store.api.user.Role;
+import com.example.store.api.user.UserCreateRequest;
+import com.example.store.api.user.UserPatchRequest;
+import com.example.store.api.user.UserResponse;
 import com.example.store.common.ApiException;
+import com.example.store.identity.auth.AuthenticatedUser;
 import com.example.store.identity.organization.OrganizationDao;
 
 // Role-level access is already enforced by SecurityConfig; this applies the per-target rules.
@@ -23,8 +27,12 @@ public class UserService {
 
 	private final UserAccessPolicy accessPolicy;
 
-	public UserService(UserDao userDao, OrganizationDao organizationDao, PasswordHasher passwordHasher,
-			UserAccessPolicy accessPolicy) {
+	public UserService(
+			UserDao userDao,
+			OrganizationDao organizationDao,
+			PasswordHasher passwordHasher,
+			UserAccessPolicy accessPolicy
+	) {
 		this.userDao = userDao;
 		this.organizationDao = organizationDao;
 		this.passwordHasher = passwordHasher;
@@ -47,7 +55,7 @@ public class UserService {
 		User user = new User(request.name(), request.surname(), request.username(),
 				passwordHasher.hash(request.password()), bySuperAdmin ? Role.ADMIN : Role.REGULAR,
 				organizationDao.getById(organizationId));
-		return UserResponse.from(userDao.save(user));
+		return UserMapper.toResponse(userDao.save(user));
 	}
 
 	// SUPER_ADMIN: everybody (optionally one organization). ADMIN: the REGULARs of their organization.
@@ -63,15 +71,15 @@ public class UserService {
 		else {
 			users = List.of();
 		}
-		return users.stream().map(UserResponse::from).toList();
+		return users.stream().map(UserMapper::toResponse).toList();
 	}
 
 	public UserResponse findById(AuthenticatedUser actor, UUID id) {
-		return UserResponse.from(getVisible(actor, id));
+		return UserMapper.toResponse(getVisible(actor, id));
 	}
 
 	public UserResponse findMe(AuthenticatedUser actor) {
-		return UserResponse.from(userDao.getById(actor.id()));
+		return UserMapper.toResponse(userDao.getById(actor.id()));
 	}
 
 	// Everybody may edit their own profile (never role or organization). The SUPER_ADMIN username is fixed.
@@ -95,7 +103,7 @@ public class UserService {
 		if (request.password() != null) {
 			user.changePassword(passwordHasher.hash(request.password()));
 		}
-		return UserResponse.from(user);
+		return UserMapper.toResponse(user);
 	}
 
 	// An organization always keeps at least one ADMIN (it loses the last one only when purged manually in the

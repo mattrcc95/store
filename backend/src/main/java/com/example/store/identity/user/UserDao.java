@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Component;
 
+import com.example.store.api.user.Role;
 import com.example.store.common.ApiException;
 
 // Data-access layer: the only class that talks to the user repository, so services stay persistence-agnostic.

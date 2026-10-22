@@ -49,9 +49,12 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 public class SecurityConfig {
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http, UserJwtAuthenticationConverter jwtConverter,
-			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver, SecurityProperties properties)
-			throws Exception {
+	SecurityFilterChain securityFilterChain(
+			HttpSecurity http,
+			UserJwtAuthenticationConverter jwtConverter,
+			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver,
+			SecurityProperties properties
+	) throws Exception {
 		// Tokens are bearer credentials: anyone who sees one can use it. With require-https, plain-HTTP requests
 		// are redirected; behind a TLS-terminating proxy the scheme comes from X-Forwarded-Proto
 		// (server.forward-headers-strategy=native). HTTPS responses also carry HSTS (Spring Security default).
@@ -70,6 +73,7 @@ public class SecurityConfig {
 
 		String superAdmin = "SUPER_ADMIN";
 		String admin = "ADMIN";
+		// @formatter:off
 		http
 			.cors(Customizer.withDefaults())
 			.csrf(AbstractHttpConfigurer::disable)
@@ -98,6 +102,7 @@ public class SecurityConfig {
 			.exceptionHandling(exceptions -> exceptions
 				.authenticationEntryPoint(unauthorized)
 				.accessDeniedHandler(forbidden));
+		// @formatter:on
 		return http.build();
 	}
 
@@ -132,9 +137,11 @@ public class SecurityConfig {
 	// checks tokens.
 	@Bean
 	JwtDecoder jwtDecoder(JwtProperties properties) {
+		// @formatter:off
 		NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey(properties))
 			.macAlgorithm(MacAlgorithm.HS256)
 			.build();
+		// @formatter:on
 		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
 				new JwtTimestampValidator(Duration.ZERO),
 				new JwtClaimValidator<Instant>(JwtClaimNames.EXP, Objects::nonNull),

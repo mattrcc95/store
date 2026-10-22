@@ -11,8 +11,8 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.store.api.user.Role;
 import com.example.store.identity.user.PasswordHasher;
-import com.example.store.identity.user.Role;
 import com.example.store.identity.user.User;
 import com.example.store.identity.user.UserDao;
 

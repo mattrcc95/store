@@ -1,4 +1,4 @@
-package com.example.store.sales;
+package com.example.store.api.sale;
 
 import java.util.UUID;
 
@@ -10,7 +10,8 @@ public record SaleLineRequest(
 		@NotNull UUID articleId,
 		@NotNull
 		@Min(value = 1, message = QUANTITY_MESSAGE)
-		@Max(value = SaleLineRequest.MAX_QUANTITY, message = QUANTITY_MESSAGE) Integer quantity) {
+		@Max(value = SaleLineRequest.MAX_QUANTITY, message = QUANTITY_MESSAGE) Integer quantity
+) {
 
 	// Most pieces of one article a single line may hold.
 	public static final int MAX_QUANTITY = 20;

@@ -1,0 +1,130 @@
+openapi: 3.1.0
+info:
+  title: Store API — shared components
+  version: 1.0.0
+  description: |
+    Pieces reused by every area spec (auth.yml, users.yml, organizations.yml, articles.yml, sales.yml):
+    the bearer-token security scheme and the error format.
+
+    Every error is an RFC 9457 `ProblemDetail` (`application/problem+json`). Validation errors (400) add an
+    `errors` map: field name → fixed English message (e.g. `"it must not be blank"`); nested fields use paths
+    such as `lines[0].articleId`. Request bodies are strict: an unknown field is a 400 on that field
+    (`"it is not a recognized field"`), and a malformed UUID in a path or query parameter is a 400.
+servers:
+  - url: http://localhost:8080
+    description: Local backend
+paths: {}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access token from `POST /auth/login`, sent as `Authorization: Bearer <token>`. Valid for 1 hour.
+        The user is reloaded on every request: a deleted user, or a token issued before the user's last password
+        change, gets 401. Role and organization always come from the database, not from the token.
+
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 problem detail, as produced by Spring's ProblemDetail.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          description: The HTTP status reason phrase.
+          example: Not Found
+        status:
+          type: integer
+          example: 404
+        detail:
+          type: string
+          example: User 5a0c7c1e-2f5d-4c2b-9f3a-1d2e3f4a5b6c not found
+        instance:
+          type: string
+          description: The request path.
+          example: /users/5a0c7c1e-2f5d-4c2b-9f3a-1d2e3f4a5b6c
+
+    ValidationProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            errors:
+              type: object
+              description: Field (or parameter) name → message. Only one message per field.
+              additionalProperties:
+                type: string
+              example:
+                name: it must not be blank
+                password: it must be at least 8 characters
+
+  responses:
+    ValidationError:
+      description: |
+        Invalid request: a constraint on a body field or a parameter failed (`errors` lists them), an unknown
+        or explicitly null field was sent, the JSON is malformed, or a parameter has the wrong type.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblem'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: Validation failed
+            instance: /users
+            errors:
+              name: it must not be blank
+
+    Unauthorized:
+      description: |
+        No token, or a token that is malformed, expired, badly signed or revoked (user deleted, password changed).
+        Carries a `WWW-Authenticate: Bearer ...` header.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            detail: Invalid or expired access token
+            instance: /users/me
+
+    Forbidden:
+      description: The caller's role may not use this endpoint (or this operation).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Forbidden
+            status: 403
+            detail: You are not allowed to perform this operation
+            instance: /organizations
+
+    NotFound:
+      description: |
+        The resource doesn't exist, or exists outside the caller's reach (another organization's user or sale):
+        both cases look the same on purpose.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Not Found
+            status: 404
+            detail: Sale 0b6f2a8e-6c1d-4d55-9a4e-3f1c2b7d8e90 not found
+            instance: /sales/0b6f2a8e-6c1d-4d55-9a4e-3f1c2b7d8e90
+

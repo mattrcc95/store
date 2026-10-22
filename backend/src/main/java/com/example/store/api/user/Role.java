@@ -1,4 +1,4 @@
-package com.example.store.identity.user;
+package com.example.store.api.user;
 
 public enum Role {
 

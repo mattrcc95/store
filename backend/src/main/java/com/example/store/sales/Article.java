@@ -9,55 +9,55 @@ import java.util.UUID;
 @Table(schema = "sales", name = "article")
 public class Article {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "article_id")
-    private UUID id;
+	@Id
+	@GeneratedValue(strategy = GenerationType.UUID)
+	@Column(name = "article_id")
+	private UUID id;
 
-    @Column(nullable = false, unique = true, name = "code")
-    private String code;
+	@Column(nullable = false, unique = true, name = "code")
+	private String code;
 
-    @Column(nullable = false, name = "description")
-    private String description;
+	@Column(nullable = false, name = "description")
+	private String description;
 
-    @Column(nullable = false, name = "price")
-    private BigDecimal price;
+	@Column(nullable = false, name = "price")
+	private BigDecimal price;
 
-    public Article() {
-        // required by JPA
-    }
+	public Article() {
+		// required by JPA
+	}
 
-    public Article(String code, String description, BigDecimal price) {
-        this.code = code;
-        this.description = description;
-        this.price = price;
-    }
+	public Article(String code, String description, BigDecimal price) {
+		this.code = code;
+		this.description = description;
+		this.price = price;
+	}
 
-    public UUID getId() {
-        return id;
-    }
+	public UUID getId() {
+		return id;
+	}
 
-    public String getCode() {
-        return code;
-    }
+	public String getCode() {
+		return code;
+	}
 
-    public void setCode(String code) {
-        this.code = code;
-    }
+	public void setCode(String code) {
+		this.code = code;
+	}
 
-    public String getDescription() {
-        return description;
-    }
+	public String getDescription() {
+		return description;
+	}
 
-    public void setDescription(String description) {
-        this.description = description;
-    }
+	public void setDescription(String description) {
+		this.description = description;
+	}
 
-    public BigDecimal getPrice() {
-        return price;
-    }
+	public BigDecimal getPrice() {
+		return price;
+	}
 
-    public void setPrice(BigDecimal price) {
-        this.price = price;
-    }
+	public void setPrice(BigDecimal price) {
+		this.price = price;
+	}
 }

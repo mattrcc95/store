@@ -7,6 +7,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.store.api.auth.LoginRequest;
+import com.example.store.api.auth.TokenResponse;
+
 // Public endpoint (see SecurityConfig). There is no logout endpoint: tokens are stateless, a client logs out
 // by discarding its token; a password change revokes all of a user's tokens.
 @RestController

@@ -6,10 +6,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.example.store.IntegrationTestSupport;
+import com.example.store.api.user.Role;
 import com.example.store.identity.organization.Organization;
 import com.example.store.identity.organization.OrganizationDao;
 import com.example.store.identity.user.PasswordHasher;
-import com.example.store.identity.user.Role;
 import com.example.store.identity.user.UserDao;
 
 // The seeder only runs with the "local" profile; here it is instantiated directly.

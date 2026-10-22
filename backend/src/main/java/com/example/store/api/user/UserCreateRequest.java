@@ -1,4 +1,4 @@
-package com.example.store.identity.user;
+package com.example.store.api.user;
 
 import java.util.UUID;
 
@@ -12,5 +12,6 @@ public record UserCreateRequest(
 		@NotBlank String surname,
 		@NotBlank String username,
 		@NotBlank String password,
-		UUID organizationId) {
+		UUID organizationId
+) {
 }

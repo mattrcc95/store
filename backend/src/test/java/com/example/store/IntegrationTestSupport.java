@@ -18,10 +18,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import com.example.store.api.user.Role;
 import com.example.store.identity.auth.TokenService;
 import com.example.store.identity.organization.Organization;
 import com.example.store.identity.organization.OrganizationRepository;
-import com.example.store.identity.user.Role;
 import com.example.store.identity.user.User;
 import com.example.store.identity.user.UserRepository;
 import com.example.store.sales.ArticleRepository;

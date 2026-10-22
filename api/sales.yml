@@ -1,0 +1,313 @@
+openapi: 3.1.0
+info:
+  title: Store API — sales
+  version: 1.0.0
+  description: |
+    Sales and their lines. A sale belongs to an organization; its lines are immutable and nobody deletes sales
+    (no `DELETE`, → 405).
+
+    - **ADMIN, REGULAR**: sell for their own organization and see only its sales (another organization's sale
+      → 404).
+    - **SUPER_ADMIN**: sees the sales of any organization but can't sell (`POST /sales` → 403).
+
+    Money is a JSON number in euros with 2 decimals. Times are local date-times without offset
+    (`2026-10-21T10:15:30.123456`, microseconds).
+
+    Java DTOs: `com.example.store.api.sale`.
+servers:
+  - url: http://localhost:8080
+    description: Local backend
+security:
+  - bearerAuth: []
+tags:
+  - name: sales
+paths:
+  /sales:
+    post:
+      tags: [sales]
+      operationId: createSale
+      summary: Close a sale (ADMIN, REGULAR)
+      description: |
+        The client sends only the chosen articles and quantities. The server sets everything else:
+        organization and seller (`createdBy` = "name surname") from the caller, `createdAt` = now, each line's
+        `priceAtSaleTime` from the article's current price, line and sale totals, positions from the array order
+        (1, 2, ...).
+
+        A line holds 1 to 20 pieces; the same article may appear on several lines (the client splits larger
+        quantities).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaleCreateRequest'
+            example:
+              lines:
+                - articleId: 1b2c3d4e-5f60-4718-293a-4b5c6d7e8f90
+                  quantity: 20
+                - articleId: 1b2c3d4e-5f60-4718-293a-4b5c6d7e8f90
+                  quantity: 3
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location:
+              description: '`/sales/{id}` of the new sale.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleResponse'
+        '400':
+          description: |
+            Validation failed. Line errors are keyed by index: `lines` = `it must not be empty`,
+            `lines[1].quantity` = `it must be between 1 and 20`, `lines[0].articleId` = `no article has this id`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/ValidationProblem'
+              example:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: Validation failed
+                instance: /sales
+                errors:
+                  lines[1].quantity: it must be between 1 and 20
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+
+    get:
+      tags: [sales]
+      operationId: listSales
+      summary: One chunk of an organization's sales, newest first (summaries)
+      description: |
+        Keyset pagination in fixed chunks of 20, newest first (`createdAt` desc, then `id` desc):
+        1. `GET /sales` → first chunk.
+        2. `GET /sales?after=<nextCursor>` → next chunk, until `nextCursor` is `null`.
+
+        There is no total on purpose (counting up to millions of sales costs more than the chunk). Items are
+        headers only; the lines come from `GET /sales/{id}`.
+
+        - ADMIN, REGULAR: their own organization; `organizationId` must be absent (→ 400).
+        - SUPER_ADMIN: `organizationId` is required on every request (missing → 400, unknown → 404).
+      parameters:
+        - name: organizationId
+          in: query
+          required: false
+          description: SUPER_ADMIN only (and required for him).
+          schema:
+            type: string
+            format: uuid
+        - name: after
+          in: query
+          required: false
+          description: The opaque `nextCursor` of the previous chunk, passed back unchanged.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The chunk.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleChunkResponse'
+              example:
+                items:
+                  - id: 0b6f2a8e-6c1d-4d55-9a4e-3f1c2b7d8e90
+                    organizationId: 3f2a1b4c-5d6e-4f70-8192-a3b4c5d6e7f8
+                    createdBy: James Carter
+                    createdAt: '2026-10-21T10:15:30.123456'
+                    lineCount: 3
+                    total: 37.20
+                nextCursor: MjAyNi0xMC0yMVQxMDoxNTozMC4xMjM0NTZ8MGI2ZjJhOGU
+        '400':
+          description: |
+            `errors.organizationId` (`it is required` / `it must not be set: you see the sales of your
+            organization`) or `errors.after` (`it is not a valid cursor: pass the nextCursor of the previous
+            chunk`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/ValidationProblem'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+
+  /sales/{id}:
+    get:
+      tags: [sales]
+      operationId: getSale
+      summary: One sale with all its lines
+      description: |
+        ADMIN, REGULAR: only sales of their own organization (others → 404). SUPER_ADMIN: any sale.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The sale, lines ordered by position.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleResponse'
+              example:
+                id: 0b6f2a8e-6c1d-4d55-9a4e-3f1c2b7d8e90
+                organizationId: 3f2a1b4c-5d6e-4f70-8192-a3b4c5d6e7f8
+                createdBy: James Carter
+                createdAt: '2026-10-21T10:15:30.123456'
+                total: 37.20
+                lineCount: 1
+                lines:
+                  - id: 7d6c5b4a-3928-4170-8e6f-5d4c3b2a1908
+                    position: 1
+                    articleId: 1b2c3d4e-5f60-4718-293a-4b5c6d7e8f90
+                    articleCode: ART-0001
+                    articleDescription: Pen black
+                    articleCurrentPrice: 1.30
+                    quantity: 20
+                    priceAtSaleTime: 1.20
+                    total: 24.00
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './common.yml#/components/securitySchemes/bearerAuth'
+  schemas:
+    SaleLineRequest:
+      type: object
+      description: Java `SaleLineRequest`.
+      required: [articleId, quantity]
+      additionalProperties: false
+      properties:
+        articleId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 20
+          description: Pieces on this line (`SaleLineRequest.MAX_QUANTITY` = 20).
+
+    SaleCreateRequest:
+      type: object
+      description: Java `SaleCreateRequest`.
+      required: [lines]
+      additionalProperties: false
+      properties:
+        lines:
+          type: array
+          minItems: 1
+          description: In display order; becomes positions 1, 2, ...
+          items:
+            $ref: '#/components/schemas/SaleLineRequest'
+
+    LineResponse:
+      type: object
+      description: Java `LineResponse`. The article's id, code and description are inlined.
+      required: [id, position, articleId, articleCode, articleDescription, articleCurrentPrice, quantity,
+                 priceAtSaleTime, total]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          description: 1-based order within the sale.
+        articleId:
+          type: string
+          format: uuid
+        articleCode:
+          type: string
+        articleDescription:
+          type: string
+        articleCurrentPrice:
+          type: number
+          description: The article's price today (may differ from `priceAtSaleTime`).
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 20
+        priceAtSaleTime:
+          type: number
+          description: Unit price when the sale was closed (snapshot).
+        total:
+          type: number
+          description: '`priceAtSaleTime × quantity`.'
+
+    SaleResponse:
+      type: object
+      description: Java `SaleResponse`. A sale with its lines.
+      required: [id, organizationId, createdBy, createdAt, total, lineCount, lines]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        createdBy:
+          type: string
+          description: Seller's "name surname" at the time of the sale (snapshot).
+        createdAt:
+          type: string
+          description: Local date-time without offset, microsecond precision.
+          example: '2026-10-21T10:15:30.123456'
+        total:
+          type: number
+          description: Sum of the line totals.
+        lineCount:
+          type: integer
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineResponse'
+
+    SaleSummaryResponse:
+      type: object
+      description: Java `SaleSummaryResponse`. A sale header without its lines.
+      required: [id, organizationId, createdBy, createdAt, lineCount, total]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          example: '2026-10-21T10:15:30.123456'
+        lineCount:
+          type: integer
+        total:
+          type: number
+
+    SaleChunkResponse:
+      type: object
+      description: Java `SaleChunkResponse`.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/SaleSummaryResponse'
+        nextCursor:
+          type: [string, 'null']
+          description: Opaque; pass as `?after=` for the next chunk. `null` on the last chunk.

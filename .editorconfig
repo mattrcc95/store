@@ -1,0 +1,46 @@
+# Shared code style: IntelliJ IDEA reads this file (Settings → Editor → Code Style → "Enable EditorConfig support",
+# on by default) and applies it to Reformat Code (Ctrl+Alt+L). The ij_* keys are IntelliJ-specific.
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+
+[*.java]
+indent_style = tab
+tab_width = 4
+indent_size = 4
+ij_continuation_indent_size = 8
+max_line_length = 120
+ij_visual_guides = 120
+ij_wrap_on_typing = false
+
+# Parameter lists of records, constructors and methods: on one line when it fits, otherwise one parameter per
+# line with "(" ending the first line and ")" on its own line:
+#   public record SaleSummaryResponse(
+#           UUID id,
+#           BigDecimal total
+#   ) {
+ij_java_record_components_wrap = on_every_item
+ij_java_new_line_after_lparen_in_record_header = true
+ij_java_rparen_on_new_line_in_record_header = true
+ij_java_method_parameters_wrap = on_every_item
+ij_java_method_parameters_new_line_after_left_paren = true
+ij_java_method_parameters_right_paren_on_new_line = true
+
+# Existing conventions (Spring style), so that Reformat Code doesn't rewrite the rest of a file.
+ij_java_keep_line_breaks = true
+ij_java_else_on_new_line = true
+ij_java_catch_on_new_line = true
+ij_java_finally_on_new_line = true
+ij_java_blank_lines_after_class_header = 0
+ij_java_blank_lines_before_class_end = 0
+ij_java_spaces_within_array_initializer_braces = true
+ij_java_space_before_array_initializer_left_brace = true
+# Fluent builder chains (Spring Security config) keep a one-tab indent between "// @formatter:off" and "on".
+ij_formatter_tags_enabled = true
+ij_formatter_off_tag = @formatter:off
+ij_formatter_on_tag = @formatter:on
+ij_java_class_count_to_use_import_on_demand = 999
+ij_java_names_count_to_use_import_on_demand = 999
+ij_java_imports_layout = $*, |, java.**, |, javax.**, |, jakarta.**, |, org.**, |, *, |, com.example.**

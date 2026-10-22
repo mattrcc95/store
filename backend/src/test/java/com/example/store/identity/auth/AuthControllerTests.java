@@ -17,6 +17,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import com.jayway.jsonpath.JsonPath;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -152,7 +153,7 @@ class AuthControllerTests extends IntegrationTestSupport {
 				"another-secret-another-secret-another-secret".getBytes(StandardCharsets.UTF_8), "HmacSHA256")));
 		String foreign = "Bearer " + encode(foreignEncoder, validClaims().build());
 
-		for (String authorization : new String[] { "Bearer not-a-jwt", tampered, foreign }) {
+		for (String authorization : new String[]{ "Bearer not-a-jwt", tampered, foreign }) {
 			me(authorization)
 					.andExpect(status().isUnauthorized())
 					.andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, containsString("invalid_token")))
@@ -168,7 +169,7 @@ class AuthControllerTests extends IntegrationTestSupport {
 		String noExpiry = encode(jwtEncoder, JwtClaimsSet.builder().issuer("store").subject(admin.getId().toString())
 				.claim("ver", 0).build());
 
-		for (String token : new String[] { expired, wrongIssuer, noExpiry }) {
+		for (String token : new String[]{ expired, wrongIssuer, noExpiry }) {
 			me("Bearer " + token).andExpect(status().isUnauthorized());
 		}
 		// sanity check: the same claims, valid, are accepted
@@ -191,7 +192,7 @@ class AuthControllerTests extends IntegrationTestSupport {
 		String second = loginBearer("olivia.bennett", PASSWORD);
 
 		mockMvc.perform(patch("/users/me").header(HttpHeaders.AUTHORIZATION, first)
-				.contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"n3w-password\"}"))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"password\":\"n3w-password\"}"))
 				.andExpect(status().isOk());
 
 		me(first).andExpect(status().isUnauthorized());

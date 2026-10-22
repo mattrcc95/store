@@ -17,5 +17,6 @@ public record JwtProperties(
 		// HS256 needs a key of at least 256 bits, e.g. the output of: openssl rand -base64 48
 		@NotBlank @Size(min = 32, message = "must be at least 32 characters (env STORE_JWT_SECRET)") String secret,
 		@NotNull Duration ttl,
-		@NotBlank String issuer) {
+		@NotBlank String issuer
+) {
 }

@@ -15,6 +15,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
+import com.example.store.api.user.Role;
 import com.example.store.identity.organization.Organization;
 
 @Entity
@@ -55,8 +56,14 @@ public class User {
 		// required by JPA
 	}
 
-	public User(String name, String surname, String username, String passwordHash, Role role,
-			Organization organization) {
+	public User(
+			String name,
+			String surname,
+			String username,
+			String passwordHash,
+			Role role,
+			Organization organization
+	) {
 		this.name = name;
 		this.surname = surname;
 		this.username = normalizeUsername(username);

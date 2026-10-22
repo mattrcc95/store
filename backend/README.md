@@ -266,6 +266,8 @@ A browser front-end served from another origin (e.g. `https://shop.example.com` 
 
 All request and response bodies are JSON. Every endpoint except login requires `Authorization: Bearer <token>`.
 
+The full contract (every endpoint, its body, responses and errors) is written as OpenAPI 3.1 in [`../api/`](../api): one file per area (`auth.yml`, `users.yml`, `organizations.yml`, `articles.yml`, `sales.yml`) plus `common.yml` (bearer auth, error format). The Java request/response types are in the package `com.example.store.api`. Keep the specs in sync when an endpoint changes. The tables below are a summary.
+
 **Request bodies are strict.** An unknown field (for example `role`) gets a 400 instead of being silently ignored.
 
 ### Auth
@@ -486,6 +488,8 @@ Around it:
 
 ```
 src/main/java/com/example/store
+├── api/                request/response DTOs (records) of every endpoint, plus Role; depends on no other package
+│   └── auth/ user/ organization/ article/ sale/
 ├── identity/           module "identity" (DB schema identity): who you are and what you may do
 │   ├── auth/           login, token issuing & verification, security rules
 │   │   ├── SecurityConfig                  filter chain, role gates, JWT encoder/decoder, password encoder
@@ -493,17 +497,19 @@ src/main/java/com/example/store
 │   │   ├── AuthController / AuthService    POST /auth/login
 │   │   ├── TokenService                    builds and signs the JWT
 │   │   └── AuthenticatedUser               the caller, injected with @AuthenticationPrincipal
-│   ├── user/           users: controller → service → dao → repository
+│   ├── user/           users: controller → service → dao → repository; UserMapper (entity → DTO)
 │   │   ├── UserAccessPolicy                who can see / delete whom
 │   │   └── PasswordHasher                  BCrypt rules (72 bytes, constant-time login)
-│   ├── organization/   organizations: controller → service → dao → repository
+│   ├── organization/   organizations: controller → service → dao → repository; OrganizationMapper
 │   └── bootstrap/      SuperAdminInitializer (always), DevDataSeeder (local profile)
-├── sales/              module "sales" (DB schema sales): Article, Sale 1—N Line; controller → service → dao → repository
+├── sales/              module "sales" (DB schema sales): Article, Sale 1—N Line; controller → service → dao → repository; SalesMapper
 │   └── bootstrap/      DevArticleSeeder (local profile)
 └── common/             shared by all modules: ApiException + ApiExceptionHandler (ProblemDetail errors)
 ```
 
-Each module is a top-level package with its own DB schema; each feature package inside it is layered as Controller → Service → Dao → Repository. Only the Dao talks to the Spring Data repository.
+Each module is a top-level package with its own DB schema; each feature package inside it is layered as Controller → Service → Dao → Repository. Only the Dao talks to the Spring Data repository. DTOs live in `api` and never see entities: each feature package converts its entities with a small `*Mapper`.
+
+Code style: the repo-root `.editorconfig` holds the IntelliJ settings (tabs, 120 columns, Spring-style `else`/`catch` on a new line). A parameter list that doesn't fit on one line, whether a record, constructor or method, gets one parameter per line, with `)` on its own line. IntelliJ's *Reformat Code* (Ctrl+Alt+L) applies it; fluent builder chains that keep their own indentation sit between `// @formatter:off` and `// @formatter:on`.
 
 ## Tests
 

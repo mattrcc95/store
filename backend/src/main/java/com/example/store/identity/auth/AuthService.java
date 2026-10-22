@@ -2,6 +2,8 @@ package com.example.store.identity.auth;
 
 import org.springframework.stereotype.Service;
 
+import com.example.store.api.auth.LoginRequest;
+import com.example.store.api.auth.TokenResponse;
 import com.example.store.common.ApiException;
 import com.example.store.identity.user.PasswordHasher;
 import com.example.store.identity.user.User;
