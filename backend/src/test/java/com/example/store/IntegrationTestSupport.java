@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.example.store.api.user.Role;
+import com.example.store.identity.auth.LoginRateLimiter;
 import com.example.store.identity.auth.TokenService;
 import com.example.store.identity.organization.Organization;
 import com.example.store.identity.organization.OrganizationRepository;
@@ -66,12 +67,15 @@ public abstract class IntegrationTestSupport {
 
 	@Autowired
 	protected JdbcTemplate jdbc;
+	@Autowired
+	protected LoginRateLimiter loginRateLimiter;
 
 	@Autowired
 	private TokenService tokenService;
 
 	@BeforeEach
 	void resetDatabase() {
+		loginRateLimiter.clear();
 		// Every organization goes through the database purge (exercising it in every test), taking its users,
 		// sales and lines with it. Every user except the SUPER_ADMIN belongs to an organization, so only the
 		// articles are left.

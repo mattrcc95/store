@@ -83,11 +83,11 @@ public class SecurityConfig {
 			.logout(AbstractHttpConfigurer::disable)
 			// Role-level gates only (first match wins); which users an ADMIN may act on is UserAccessPolicy's job.
 			.authorizeHttpRequests(auth -> auth
-				.requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
+				.requestMatchers(HttpMethod.POST, "/auth/login", "/auth/password-reset").permitAll()
 				.requestMatchers("/error").permitAll()
 				.requestMatchers("/organizations", "/organizations/**").hasRole(superAdmin)
 				.requestMatchers("/users/me").authenticated()
-				.requestMatchers(HttpMethod.POST, "/users").hasAnyRole(superAdmin, admin)
+				.requestMatchers(HttpMethod.POST, "/users", "/users/*/password-reset").hasAnyRole(superAdmin, admin)
 				.requestMatchers(HttpMethod.GET, "/users", "/users/*").hasAnyRole(superAdmin, admin)
 				.requestMatchers(HttpMethod.DELETE, "/users/*").hasAnyRole(superAdmin, admin)
 				// The catalog is for the store client; the SUPER_ADMIN has no organization to sell for.

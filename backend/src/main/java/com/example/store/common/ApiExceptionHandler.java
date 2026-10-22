@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -48,10 +49,15 @@ public class ApiExceptionHandler {
 			"NotEmpty", "it must not be empty");
 
 	@ExceptionHandler(ApiException.class)
-	ProblemDetail handleApi(ApiException ex) {
-		return ex.getField() != null
+	ResponseEntity<ProblemDetail> handleApi(ApiException ex) {
+		ProblemDetail problem = ex.getField() != null
 				? validationProblem(Map.of(ex.getField(), ex.getMessage()))
 				: ProblemDetail.forStatusAndDetail(ex.getStatus(), ex.getMessage());
+		ResponseEntity.BodyBuilder response = ResponseEntity.status(problem.getStatus());
+		if (ex.getRetryAfterSeconds() != null) {
+			response.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()));
+		}
+		return response.body(problem);
 	}
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)

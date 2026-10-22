@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
 import com.example.store.IntegrationTestSupport;
+import com.example.store.identity.user.User;
 import com.example.store.sales.Article;
 import com.example.store.sales.Line;
 import com.example.store.sales.Sale;
@@ -37,12 +38,20 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 		orgA = organization("org_a");
 		orgB = organization("org_b");
 		admin(orgA, "admin.a");
-		regular(orgA, "regular.a");
-		admin(orgB, "admin.b");
+		User regularA = regular(orgA, "regular.a");
+		resetLink(regularA);
+		resetLink(admin(orgB, "admin.b"));
 		Article pen = articleRepository.save(new Article("PEN", "Blue pen", new BigDecimal("2.50")));
 		saleA1 = sale(orgA, pen, 2);
 		sale(orgA, pen, 1);
 		saleB1 = sale(orgB, pen, 3);
+	}
+
+	// A pending password reset link: reached by the purge through its user.
+	private void resetLink(User user) {
+		jdbc.update("INSERT INTO identity.password_reset_link (id, user_id, token_hash, created_at, expires_at) "
+				+ "VALUES (gen_random_uuid(), ?, md5(random()::text) || md5(random()::text), now(), "
+				+ "now() + interval '3 hours')", user.getId());
 	}
 
 	@AfterEach
@@ -55,6 +64,7 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 		assertThat(purge(orgA)).containsExactlyInAnyOrderEntriesOf(Map.of(
 				"identity.organizations", 1L,
 				"identity.users", 2L,
+				"identity.password_reset_link", 1L,
 				"sales.sale", 2L,
 				"sales.line", 3L));
 
@@ -72,6 +82,8 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 		assertThat(userRepository.findByUsername("admin.b")).isPresent();
 		assertThat(saleRepository.existsById(saleB1.getId())).isTrue();
 		assertThat(count("sales.line WHERE sale_id = ?", saleB1.getId())).isEqualTo(3);
+		assertThat(count("identity.password_reset_link WHERE user_id = ?", userRepository.findByUsername("admin.b")
+				.orElseThrow().getId())).as("org B's pending link").isEqualTo(1);
 		assertThat(superAdmin()).isNotNull();
 		assertThat(articleRepository.count()).isEqualTo(1);
 	}

@@ -3,8 +3,8 @@ import { useState } from 'preact/hooks';
 import { api } from '../../shared/api.js';
 import { useLoad, useLoggedIn, useRoute } from '../../shared/hooks.js';
 import {
-	CreateUserForm, ErrorBanner, Field, Loaded, Loading, LoginPage, NotFound, Page, ProfilePage, Shell, UserPage,
-	UserTable,
+	CreateUserForm, ErrorBanner, Field, Loaded, Loading, LoginPage, NotFound, Page, ProfilePage, ResetPasswordPage,
+	Shell, UserPage, UserTable,
 } from '../../shared/ui.jsx';
 import { EUROS, articlesPath, useChunks, useSearchTerm } from './lists.js';
 import { NewSalePage, SaleJournalPage } from './sales.jsx';
@@ -15,13 +15,20 @@ export { SEARCH_DELAY_MS } from './lists.js';
 // organization's sale journal and the article catalog; an ADMIN also manages the REGULAR users of their
 // organization (list, view, create, delete). The SUPER_ADMIN uses the master console.
 
+// A password reset link (#/reset-password/<token>) opens its page whether somebody is logged in or not.
 export function App() {
-	return useLoggedIn()
+	const route = useRoute();
+	const loggedIn = useLoggedIn();
+	if (route[0] === 'reset-password' && route[1]) return <ResetPasswordPage appName="Store" token={route[1]} />;
+	return loggedIn
 		? <ClientApp />
 		: <LoginPage appName="Store" subtitle="Log in to your organization's account."
 			allowedRoles={['ADMIN', 'REGULAR']}
 			wrongRoleMessage="The SUPER_ADMIN logs in to the master console, not here." />;
 }
+
+// Reset links created here point back to this app.
+const OWN_ADDRESS = () => `${location.origin}${location.pathname}`;
 
 function ClientApp() {
 	const route = useRoute();
@@ -54,7 +61,8 @@ function ClientPage({ route, me, isAdmin, onProfileSaved }) {
 	if (isAdmin && section === 'users' && !id) return <UsersPage me={me} />;
 	// Whoever an ADMIN can open, they can delete (only REGULARs of their own organization are visible).
 	if (isAdmin && section === 'users') {
-		return <UserPage id={id} back={{ href: '#/users', label: 'Users' }} canDelete={() => true} showId={false} />;
+		return <UserPage id={id} back={{ href: '#/users', label: 'Users' }} canDelete={() => true} showId={false}
+			resetLinkBase={OWN_ADDRESS()} />;
 	}
 	return <NotFound />;
 }

@@ -172,6 +172,8 @@ With the `local` profile, `DevDataSeeder` fills an **empty** database (no organi
 | `GET /users` | everybody (optional `?organizationId=`) | REGULARs of own organization | 403 |
 | `GET /users/{id}` | anybody | REGULARs of own organization | 403 |
 | `DELETE /users/{id}` | anybody except self and the last ADMIN of an organization | REGULARs of own organization | 403 |
+| `POST /users/{id}/password-reset` | anybody except self | REGULARs of own organization | 403 |
+| `POST /auth/password-reset` | no login needed: the link's token is the credential | | |
 | `/organizations/**` (all methods) | ✅ | 403 | 403 |
 
 Permissions are checked in two layers:
@@ -203,6 +205,17 @@ Client                                   Server
 
 - **200** `{"accessToken": "<jwt>", "tokenType": "Bearer", "expiresIn": 3600}`
 - **401** `Invalid username or password`. The answer is identical for an unknown username and a wrong password. An unknown username also runs a dummy BCrypt check, so response times don't reveal which usernames exist.
+- **429** `Too many failed login attempts: try again in N minute(s)`, with a `Retry-After` header in seconds. This is the rate limit (`LoginRateLimiter`), checked before the password:
+
+  | Counted | Limit | Effect |
+  |---|---|---|
+  | Failures for the same username (normalized) from the same IP | 5 in 15 minutes | That pair is locked until 15 minutes after its first failure |
+  | Failures from the same IP, any username | 30 in 15 minutes | The IP is locked for every username |
+
+  - **Why per (IP, username), not per username:** an attacker elsewhere can't lock a real user out of their own account.
+  - **Clearing:** a successful login clears its pair.
+  - **Storage:** counters live in memory, which works for the single backend instance. They reset on restart.
+  - **The client IP** comes from `X-Forwarded-For`, through the same proxy trust that makes the HTTPS redirect work behind Render. IPs are never logged.
 
 ### The token
 
@@ -253,6 +266,27 @@ Password policy, applied to every **new** password (user creation, `PATCH /users
 
 Violations get a 400 (`errors.password`). Login doesn't apply the policy: a too-long password there is simply a 401. Passwords set before the policy existed keep working until they are changed.
 
+### Forgotten passwords
+
+Users have no email address, so a reset goes through the user's manager, with a **one-time link** (`PasswordResetService`, table `identity.password_reset_link`, V7):
+
+1. **Creating the link:** whoever may delete the user calls `POST /users/{id}/password-reset`. That's the SUPER_ADMIN for anyone but themselves, or an ADMIN for the REGULARs of their organization. The apps show it as a "Create password reset link" button on the user page.
+2. **The response** holds the link's secret: 256 random bits, **shown only this once**. The apps build `<store client>/#/reset-password/<token>`. The secret sits after `#`, so browsers never send it to any server.
+3. **Handing it over:** the manager gives the link to the user privately. The manager never knows the new password.
+4. **Using it:** the user opens the link and sets a new password with `POST /auth/password-reset {token, password}`, no login needed. The usual policy applies. Success revokes every session of the user (token version) and uses up the link.
+
+Rules:
+- **Valid 3 hours, one use.**
+- **Only one live link per user:** a new link replaces the previous one, and any password change (reset or `PATCH /users/me`) cancels it.
+- **Same answer for every bad link:** unknown, expired and used links all get 400 `errors.token`. A password the policy refuses (400 `errors.password`) leaves the link usable.
+- **Only the SHA-256 of the secret is stored**, so the table can't be used to reset anyone. The logs never contain the secret.
+- **Deleting a user** deletes their link (FK `ON DELETE CASCADE`). The organization purge reaches the links through the users.
+
+**The SUPER_ADMIN** has nobody above them to create a link. If they forget their password:
+1. Set a new `STORE_SUPER_ADMIN_PASSWORD` (plus `_NAME`/`_SURNAME`) in Render.
+2. Delete the account in the database: `DELETE FROM identity.users WHERE role = 'SUPER_ADMIN';`. Nothing references the SUPER_ADMIN by foreign key.
+3. Redeploy or restart. `SuperAdminInitializer` recreates the account with the configured username and the new password.
+
 ### HTTPS
 
 A token is a bearer credential: anyone who sees it can use it until it expires. Real deployments must serve the API over HTTPS only:
@@ -284,7 +318,8 @@ The full contract (every endpoint, its body, responses and errors) is written as
 
 | Method & path | Body | Success |
 |---|---|---|
-| `POST /auth/login` | `{username, password}` | 200 `TokenResponse` |
+| `POST /auth/login` | `{username, password}` | 200 `TokenResponse` (429 when rate-limited) |
+| `POST /auth/password-reset` | `{token, password}` | 204 |
 
 ### Users
 
@@ -305,6 +340,7 @@ The full contract (every endpoint, its body, responses and errors) is written as
 | `GET /users[?organizationId=]` | | 200 `UserResponse[]`, sorted by username | |
 | `GET /users/{id}` | | 200 `UserResponse` | 404 not found or not visible · 400 malformed UUID |
 | `DELETE /users/{id}` | | 204 | 403 self · 404 not found or not visible · 409 last ADMIN |
+| `POST /users/{id}/password-reset` | | 200 `{token, expiresAt}` (see [Forgotten passwords](#forgotten-passwords)) | 403 self or REGULAR · 404 not found or not visible |
 
 `PATCH` is a partial update. Fields left out stay unchanged. An explicit `null` or a blank value gets a 400.
 
@@ -482,6 +518,7 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | `V4__create_sales.sql` | `sales.article` (unique `code`, `price ≥ 0`), `sales.sale` (`organization_id` NOT NULL, FK to `identity.organizations` `ON DELETE RESTRICT`, index on `(organization_id, created_at)`), `sales.line` (`quantity > 0`, `price_at_sale_time`, `total`; FK to `sale` `ON DELETE CASCADE`, FK to `article` `ON DELETE RESTRICT`, indexes on both FKs) |
 | `V5__article_search.sql` | Extension `pg_trgm` (in `public`) and trigram GIN indexes on `sales.article` `description` and `code`, for the [article search](#search) |
 | `V6__sale_totals_and_seller.sql` | `sales.sale` `total` (≥ 0), `line_count` (≥ 0), `created_by` (seller's "name surname", text, no FK). Added nullable, backfilled from the lines (`created_by` = `unknown`), then made NOT NULL |
+| `V7__password_reset_links.sql` | `identity.password_reset_link`: one live link per user (unique `user_id`, FK `ON DELETE CASCADE`), SHA-256 of the secret (unique), `created_at`/`expires_at` (`timestamptz`). The first migration added after the hosted database existed |
 
 Rules: every entity change needs a migration, and once a real deployment exists a migration that was already applied there is never edited (a new `V<n>__*.sql` instead).
 Until a first real deployment exists, a change either goes into the last script or into a new one, decided case by case (V1–V4 are a compacted history, V5 and V6 were added on top). When a script is edited, a database migrated with its old version fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
@@ -567,7 +604,6 @@ Code style: the repo-root `.editorconfig` holds the IntelliJ settings (tabs, 120
 These are deliberately out of scope for now:
 
 - No refresh tokens. A client logs in again every hour.
-- No rate limiting or lockout on `POST /auth/login`.
 - No pagination on `GET /users` and `GET /organizations`.
 - Organization names are case-sensitive (`Organization_1` ≠ `organization_1`). Usernames are not.
 - Usernames have no format rules beyond being non-blank. Any characters are accepted after trimming and lower-casing.
