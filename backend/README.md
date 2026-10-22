@@ -86,6 +86,7 @@ Useful commands:
 | `store.security.cors-allowed-origins` | `STORE_CORS_ALLOWED_ORIGINS` | empty | Comma-separated browser origins allowed to call the API (see [CORS](#cors)) |
 | `store.security.require-https` | `STORE_REQUIRE_HTTPS` | `false` | **Set to `true` in every real deployment** (see [HTTPS](#https)) |
 | `server.port` | `PORT` | `8080` | Set by hosting platforms such as Render |
+| `store.security.client-ip-header` | `STORE_CLIENT_IP_HEADER` | empty (connection address) | Header with the visitor's IP for the login rate limit, set by a trusted proxy that overwrites it: `CF-Connecting-IP` behind Cloudflare (Render), `Fly-Client-IP` on Fly.io, `X-Real-IP` behind your own nginx. Empty when nothing sits in front |
 | `spring.datasource.url` / `.username` / `.password` | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | from `compose.yaml` locally | Required in a deployment |
 
 The app **refuses to start** if the JWT secret is missing or too short, if the SUPER_ADMIN username is missing, or if the SUPER_ADMIN has to be created but its password, name or surname is missing.
@@ -215,7 +216,7 @@ Client                                   Server
   - **Why per (IP, username), not per username:** an attacker elsewhere can't lock a real user out of their own account.
   - **Clearing:** a successful login clears its pair.
   - **Storage:** counters live in memory, which works for the single backend instance. They reset on restart.
-  - **The client IP** comes from `X-Forwarded-For`, through the same proxy trust that makes the HTTPS redirect work behind Render. IPs are never logged.
+  - **The client IP** comes from the header named in `STORE_CLIENT_IP_HEADER`, when it's set and the request has it; otherwise from the connection. On Render that header is `CF-Connecting-IP`, which Cloudflare sets and overwrites with the visitor's IP. The connection address there is a Cloudflare edge server, a different one from request to request, which made the limit never trigger before `v0.5.0`. `X-Forwarded-For` is never used, because its first entries can be written by the client. **Only set the header when a proxy that overwrites it sits in front of the app**; otherwise clients could send it themselves, picking their IP to dodge the limit or to lock someone else out. IPs are never logged.
 
 ### The token
 

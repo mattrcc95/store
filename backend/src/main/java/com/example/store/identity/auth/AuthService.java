@@ -41,7 +41,7 @@ public class AuthService {
 
 	// Unknown username and wrong password get the same answer, and take the same time (the dummy check), so
 	// neither tells whether a username exists. Users migrated without a password (V2 placeholder) never match.
-	// ip: the client's address (behind Render's proxy, from X-Forwarded-For: server.forward-headers-strategy).
+	// ip: the visitor's address (ClientIp: behind Render, from Cloudflare's CF-Connecting-IP).
 	// Too many failures from it lock it out for a while (LoginRateLimiter), before the password is checked.
 	public TokenResponse login(LoginRequest request, String ip) {
 		String username = User.normalizeUsername(request.username());

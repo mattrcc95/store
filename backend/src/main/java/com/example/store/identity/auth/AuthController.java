@@ -24,14 +24,17 @@ public class AuthController {
 
 	private final PasswordResetService passwordResetService;
 
-	public AuthController(AuthService authService, PasswordResetService passwordResetService) {
+	private final ClientIp clientIp;
+
+	public AuthController(AuthService authService, PasswordResetService passwordResetService, ClientIp clientIp) {
 		this.authService = authService;
 		this.passwordResetService = passwordResetService;
+		this.clientIp = clientIp;
 	}
 
 	@PostMapping("/login")
 	public TokenResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
-		return authService.login(request, http.getRemoteAddr());
+		return authService.login(request, clientIp.of(http));
 	}
 
 	// Sets a new password with a reset link's token: no login needed (the user forgot the password).
