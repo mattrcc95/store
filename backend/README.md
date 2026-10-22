@@ -441,6 +441,25 @@ Validation errors (400) add an `errors` map with fixed English messages, indepen
 | 403 | The role may not use this endpoint, the action is forbidden (delete yourself, change the SUPER_ADMIN username), or a browser request comes from an origin not allowed by CORS |
 | 404 | Missing, or outside the caller's reach |
 | 409 | Duplicate username or organization name, last ADMIN of an organization, or a concurrent change that hit a DB constraint |
+| 500 | Anything unexpected (database down, a bug): a generic message, details only in the log |
+
+## Logging
+
+Plain text lines on standard output (Render's *Logs* tab). **No personal data:** users, organizations and sales appear by id; names, surnames, usernames, passwords and request messages never do. The one exception is the username tried in a failed login.
+
+| Level | When | Example |
+|---|---|---|
+| INFO | A workflow starts: organization create/rename, user create, own profile update, sale closing | `Sale closing started: by <user id>, organization <id>, 3 lines` |
+| INFO | It is **committed**; written after the commit, so it only appears for changes really stored | `Sale closed: id <id>, organization <id>, 3 lines, total 37.20` |
+| INFO | Nothing to change (same organization name, profile update without differences) | `Profile update: user <id> unchanged` |
+| WARN | A workflow is rejected: status and field only, never the message (it may quote user input) | `User creation rejected: by <id>, 409 CONFLICT` |
+| WARN | Failed login (possible password guessing) | `Login failed: username 'somebody'` |
+| WARN | At startup, outside the `local`/`test` profiles: `STORE_REQUIRE_HTTPS` not true, or `STORE_CORS_ALLOWED_ORIGINS` empty | |
+| ERROR | A DB constraint hit (answered 409: a race, or a bug the 409 would otherwise hide), with stack trace | `Constraint violation on POST /users (user <id>): answered 409` |
+| ERROR | Any unexpected exception (answered 500), with stack trace | `Unexpected error on POST /sales (user <id>)` |
+| ERROR | A validation constraint without a fixed English message (the localized default is returned) | |
+
+Profile updates log the **names** of the changed fields (`changed [name, password (all sessions revoked)]`), never their values. Client mistakes (malformed body, bad UUID or cursor, expired token) are answered without logging.
 
 ## Database
 

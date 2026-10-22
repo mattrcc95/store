@@ -44,4 +44,9 @@ public class ApiException extends RuntimeException {
 		return field;
 	}
 
+	// For log lines: status and field only, never the message, which may quote user input (e.g. a username).
+	public String logSummary() {
+		return status.value() + " " + status.name() + (field != null ? " on " + field : "");
+	}
+
 }

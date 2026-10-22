@@ -149,7 +149,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Only checks that the apps build (the deployed ones are built by Render with the real URL). A build without
+      # VITE_API_URL fails on purpose, so a placeholder is set explicitly.
       - name: Build both apps
+        env:
+          VITE_API_URL: https://api.ci.invalid
         run: npm run build
 
   frontend-test:
