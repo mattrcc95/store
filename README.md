@@ -102,7 +102,7 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 
 - Plain JavaScript and JSX, hash-based routing (`#/users/…`) and about 200 lines of CSS.
 - Each built app is around 10 KB gzipped.
-- The apps call the backend directly at `http://localhost:8080`. Set `VITE_API_URL` to change it.
+- The apps call the backend directly at `VITE_API_URL`. The dev servers default to `http://localhost:8080`. **`npm run build` fails without it**, because a build would otherwise call the visitor's own machine. Build locally with `VITE_API_URL=http://localhost:8080 npm run build`.
 - The backend's CORS settings allow the two dev origins.
 
 ```

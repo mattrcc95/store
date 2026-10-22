@@ -1,8 +1,11 @@
 package com.example.store.identity.user;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -10,14 +13,19 @@ import com.example.store.api.user.Role;
 import com.example.store.api.user.UserCreateRequest;
 import com.example.store.api.user.UserPatchRequest;
 import com.example.store.api.user.UserResponse;
+import com.example.store.common.AfterCommit;
 import com.example.store.common.ApiException;
 import com.example.store.identity.auth.AuthenticatedUser;
 import com.example.store.identity.organization.OrganizationDao;
 
 // Role-level access is already enforced by SecurityConfig; this applies the per-target rules.
+// Logs: INFO when a create/profile update starts and once it is committed, WARN when it is rejected. Only ids,
+// roles and the names of changed fields: never names, usernames or passwords (no personal data in the logs).
 @Service
 @Transactional(readOnly = true)
 public class UserService {
+
+	private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
 	private final UserDao userDao;
 
@@ -42,20 +50,32 @@ public class UserService {
 	// SUPER_ADMIN creates an ADMIN in the requested organization; ADMIN creates a REGULAR in their own.
 	@Transactional
 	public UserResponse create(AuthenticatedUser actor, UserCreateRequest request) {
-		requireManager(actor);
-		boolean bySuperAdmin = actor.role() == Role.SUPER_ADMIN;
-		if (bySuperAdmin && request.organizationId() == null) {
-			throw ApiException.invalidField("organizationId", "it is required when creating an ADMIN");
+		log.info("User creation started: by {} ({})", actor.id(), actor.role());
+		try {
+			requireManager(actor);
+			boolean bySuperAdmin = actor.role() == Role.SUPER_ADMIN;
+			if (bySuperAdmin && request.organizationId() == null) {
+				throw ApiException.invalidField("organizationId", "it is required when creating an ADMIN");
+			}
+			if (!bySuperAdmin && request.organizationId() != null) {
+				throw ApiException.invalidField("organizationId",
+						"it must not be set: new users join your organization");
+			}
+			UUID organizationId = bySuperAdmin ? request.organizationId() : actor.organizationId();
+			requireUsernameAvailable(request.username());
+			User user = userDao.save(new User(request.name(), request.surname(), request.username(),
+					passwordHasher.hash(request.password()), bySuperAdmin ? Role.ADMIN : Role.REGULAR,
+					organizationDao.getById(organizationId)));
+			UUID id = user.getId();
+			Role role = user.getRole();
+			AfterCommit.run(() -> log.info("User created: id {}, role {}, organization {}, by {}", id, role,
+					organizationId, actor.id()));
+			return UserMapper.toResponse(user);
 		}
-		if (!bySuperAdmin && request.organizationId() != null) {
-			throw ApiException.invalidField("organizationId", "it must not be set: new users join your organization");
+		catch (ApiException ex) {
+			log.warn("User creation rejected: by {}, {}", actor.id(), ex.logSummary());
+			throw ex;
 		}
-		UUID organizationId = bySuperAdmin ? request.organizationId() : actor.organizationId();
-		requireUsernameAvailable(request.username());
-		User user = new User(request.name(), request.surname(), request.username(),
-				passwordHasher.hash(request.password()), bySuperAdmin ? Role.ADMIN : Role.REGULAR,
-				organizationDao.getById(organizationId));
-		return UserMapper.toResponse(userDao.save(user));
 	}
 
 	// SUPER_ADMIN: everybody (optionally one organization). ADMIN: the REGULARs of their organization.
@@ -86,24 +106,43 @@ public class UserService {
 	// A new password bumps the token version: all of the user's tokens, including the current one, stop working.
 	@Transactional
 	public UserResponse updateMe(AuthenticatedUser actor, UserPatchRequest request) {
-		User user = userDao.getById(actor.id());
-		if (request.name() != null) {
-			user.setName(request.name());
-		}
-		if (request.surname() != null) {
-			user.setSurname(request.surname());
-		}
-		if (request.username() != null && !User.normalizeUsername(request.username()).equals(user.getUsername())) {
-			if (user.getRole() == Role.SUPER_ADMIN) {
-				throw ApiException.forbidden("The SUPER_ADMIN username cannot be changed");
+		log.info("Profile update started: user {}", actor.id());
+		try {
+			User user = userDao.getById(actor.id());
+			List<String> changed = new ArrayList<>();
+			if (request.name() != null && !request.name().equals(user.getName())) {
+				user.setName(request.name());
+				changed.add("name");
 			}
-			requireUsernameAvailable(request.username());
-			user.setUsername(request.username());
+			if (request.surname() != null && !request.surname().equals(user.getSurname())) {
+				user.setSurname(request.surname());
+				changed.add("surname");
+			}
+			if (request.username() != null
+					&& !User.normalizeUsername(request.username()).equals(user.getUsername())) {
+				if (user.getRole() == Role.SUPER_ADMIN) {
+					throw ApiException.forbidden("The SUPER_ADMIN username cannot be changed");
+				}
+				requireUsernameAvailable(request.username());
+				user.setUsername(request.username());
+				changed.add("username");
+			}
+			if (request.password() != null) {
+				user.changePassword(passwordHasher.hash(request.password()));
+				changed.add("password (all sessions revoked)");
+			}
+			if (changed.isEmpty()) {
+				log.info("Profile update: user {} unchanged", actor.id());
+			}
+			else {
+				AfterCommit.run(() -> log.info("Profile updated: user {}, changed {}", actor.id(), changed));
+			}
+			return UserMapper.toResponse(user);
 		}
-		if (request.password() != null) {
-			user.changePassword(passwordHasher.hash(request.password()));
+		catch (ApiException ex) {
+			log.warn("Profile update rejected: user {}, {}", actor.id(), ex.logSummary());
+			throw ex;
 		}
-		return UserMapper.toResponse(user);
 	}
 
 	// An organization always keeps at least one ADMIN (it loses the last one only when purged manually in the

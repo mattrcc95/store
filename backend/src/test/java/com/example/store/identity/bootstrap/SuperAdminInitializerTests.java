@@ -58,11 +58,14 @@ class SuperAdminInitializerTests extends IntegrationTestSupport {
 		assertThat(passwordEncoder.matches("changed-later", superAdmin().getPasswordHash())).isTrue();
 	}
 
+	// The message names the user by id: usernames stay out of the logs.
 	@Test
 	void differentConfiguredUsernameStopsStartup() {
 		assertThatThrownBy(() -> initializerWith("someone.else", "long-enough-password").run(null))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("'super.admin'");
+				.hasMessageContaining(superAdmin().getId().toString())
+				.hasMessageNotContaining(SUPER_ADMIN_USERNAME)
+				.hasMessageNotContaining("someone.else");
 	}
 
 	@Test

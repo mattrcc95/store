@@ -1,5 +1,6 @@
 package com.example.store.sales;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -8,6 +9,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,15 +20,19 @@ import com.example.store.api.sale.SaleLineRequest;
 import com.example.store.api.sale.SaleResponse;
 import com.example.store.api.sale.SaleSummaryResponse;
 import com.example.store.api.user.Role;
+import com.example.store.common.AfterCommit;
 import com.example.store.common.ApiException;
 import com.example.store.identity.auth.AuthenticatedUser;
 import com.example.store.identity.organization.OrganizationDao;
 
 // ADMINs and REGULARs sell for and see the sales of their own organization; the SUPER_ADMIN sees those of any
 // organization but can't sell (SecurityConfig).
+// Logs: INFO when closing a sale starts and once it is committed, WARN when it is rejected (ids only).
 @Service
 @Transactional(readOnly = true)
 public class SaleService {
+
+	private static final Logger log = LoggerFactory.getLogger(SaleService.class);
 
 	static final int CHUNK_SIZE = 20;
 
@@ -46,23 +53,37 @@ public class SaleService {
 	@Transactional
 	public SaleResponse create(AuthenticatedUser actor, SaleCreateRequest request) {
 		List<SaleLineRequest> lineRequests = request.lines();
-		// All the articles in one query.
-		Map<UUID, Article> articles = articleDao
-				.findAllById(lineRequests.stream().map(SaleLineRequest::articleId).distinct().toList())
-				.stream()
-				.collect(Collectors.toMap(Article::getId, Function.identity()));
-		// Truncated to the column precision (timestamp(6)), so the response shows what is stored.
-		LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
-		Sale sale = new Sale(actor.organizationId(), actor.fullName(), now);
-		for (int i = 0; i < lineRequests.size(); i++) {
-			SaleLineRequest lineRequest = lineRequests.get(i);
-			Article article = articles.get(lineRequest.articleId());
-			if (article == null) {
-				throw ApiException.invalidField("lines[" + i + "].articleId", "no article has this id");
+		log.info("Sale closing started: by {}, organization {}, {} lines", actor.id(), actor.organizationId(),
+				lineRequests.size());
+		try {
+			// All the articles in one query.
+			Map<UUID, Article> articles = articleDao
+					.findAllById(lineRequests.stream().map(SaleLineRequest::articleId).distinct().toList())
+					.stream()
+					.collect(Collectors.toMap(Article::getId, Function.identity()));
+			// Truncated to the column precision (timestamp(6)), so the response shows what is stored.
+			LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MICROS);
+			Sale sale = new Sale(actor.organizationId(), actor.fullName(), now);
+			for (int i = 0; i < lineRequests.size(); i++) {
+				SaleLineRequest lineRequest = lineRequests.get(i);
+				Article article = articles.get(lineRequest.articleId());
+				if (article == null) {
+					throw ApiException.invalidField("lines[" + i + "].articleId", "no article has this id");
+				}
+				sale.addLine(new Line(i + 1, article, lineRequest.quantity()));
 			}
-			sale.addLine(new Line(i + 1, article, lineRequest.quantity()));
+			Sale saved = saleDao.save(sale);
+			UUID id = saved.getId();
+			int lineCount = saved.getLineCount();
+			BigDecimal total = saved.getTotal();
+			AfterCommit.run(() -> log.info("Sale closed: id {}, organization {}, {} lines, total {}", id,
+					actor.organizationId(), lineCount, total));
+			return SalesMapper.toResponse(saved);
 		}
-		return SalesMapper.toResponse(saleDao.save(sale));
+		catch (ApiException ex) {
+			log.warn("Sale closing rejected: by {}, {}", actor.id(), ex.logSummary());
+			throw ex;
+		}
 	}
 
 	public SaleResponse findById(AuthenticatedUser actor, UUID id) {

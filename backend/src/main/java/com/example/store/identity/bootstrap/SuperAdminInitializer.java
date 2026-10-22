@@ -50,15 +50,16 @@ public class SuperAdminInitializer implements ApplicationRunner {
 		Optional<User> superAdmin = userDao.findSuperAdmin();
 		if (superAdmin.isPresent()) {
 			if (!superAdmin.get().getUsername().equals(username)) {
-				throw new IllegalStateException("The SUPER_ADMIN in the database is '" + superAdmin.get().getUsername()
-						+ "' but store.super-admin.username is '" + username + "'");
+				throw new IllegalStateException("The SUPER_ADMIN in the database (id " + superAdmin.get().getId()
+						+ ") has a different username than store.super-admin.username");
 			}
-			log.info("SUPER_ADMIN '{}' present", username);
+			log.info("SUPER_ADMIN present: id {}", superAdmin.get().getId());
 			return;
 		}
 		if (userDao.existsByUsername(username)) {
 			throw new IllegalStateException(
-					"Username '" + username + "' is taken by a non-SUPER_ADMIN user: cannot create the SUPER_ADMIN");
+					"The configured SUPER_ADMIN username is taken by a non-SUPER_ADMIN user: cannot create the "
+							+ "SUPER_ADMIN");
 		}
 		User user = new User(
 				require(properties.name(), "store.super-admin.name (env STORE_SUPER_ADMIN_NAME)"),
@@ -69,7 +70,7 @@ public class SuperAdminInitializer implements ApplicationRunner {
 				Role.SUPER_ADMIN,
 				null);
 		userDao.save(user);
-		log.info("SUPER_ADMIN '{}' created", username);
+		log.info("SUPER_ADMIN created: id {}", user.getId());
 	}
 
 	private static String require(String value, String property) {

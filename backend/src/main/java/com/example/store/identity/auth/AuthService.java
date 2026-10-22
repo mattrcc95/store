@@ -1,5 +1,7 @@
 package com.example.store.identity.auth;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import com.example.store.api.auth.LoginRequest;
@@ -11,6 +13,11 @@ import com.example.store.identity.user.UserDao;
 
 @Service
 public class AuthService {
+
+	private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+
+	// Longest username written to the log; anything a client sends is cut to this.
+	private static final int LOGGED_USERNAME_MAX = 64;
 
 	private final UserDao userDao;
 
@@ -32,9 +39,18 @@ public class AuthService {
 				? passwordHasher.simulateMatch(request.password())
 				: passwordHasher.matches(request.password(), user.getPasswordHash());
 		if (!valid) {
+			// A security signal (e.g. password guessing). The only personal data in the logs: the username tried,
+			// never the password.
+			log.warn("Login failed: username '{}'", loggable(request.username()));
 			throw ApiException.unauthorized("Invalid username or password");
 		}
 		return new TokenResponse(tokenService.issue(user), "Bearer", tokenService.ttlSeconds());
+	}
+
+	// Normalized like a lookup, control characters replaced (no forged log lines), length capped.
+	private static String loggable(String username) {
+		String clean = User.normalizeUsername(username).replaceAll("\\p{Cntrl}", "?");
+		return clean.length() <= LOGGED_USERNAME_MAX ? clean : clean.substring(0, LOGGED_USERNAME_MAX) + "...";
 	}
 
 }
