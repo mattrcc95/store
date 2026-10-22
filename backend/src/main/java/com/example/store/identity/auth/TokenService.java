@@ -27,23 +27,21 @@ public class TokenService {
 		this.properties = properties;
 	}
 
-	// The subject is the user id, which never changes. username/role/organizationId are informational for
-	// clients only: the server always re-reads the user from the database.
+	// Only what the server checks: iss/iat/exp, the subject (the user id, which never changes) and the token
+	// version. Role, organization, username are deliberately absent: the server always reads them from the
+	// database, so a claim could only tempt someone to trust it, and a JWT is readable by whoever holds it
+	// (signed, not encrypted). Clients get them from GET /users/me.
 	public String issue(User user) {
 		Instant now = Instant.now();
-		JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
+		JwtClaimsSet claims = JwtClaimsSet.builder()
 				.issuer(properties.issuer())
 				.issuedAt(now)
 				.expiresAt(now.plus(properties.ttl()))
 				.subject(user.getId().toString())
-				.claim("username", user.getUsername())
-				.claim("role", user.getRole().name())
-				.claim(CLAIM_TOKEN_VERSION, user.getTokenVersion());
-		if (user.getOrganizationId() != null) {
-			claims.claim("organizationId", user.getOrganizationId().toString());
-		}
+				.claim(CLAIM_TOKEN_VERSION, user.getTokenVersion())
+				.build();
 		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-		return jwtEncoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
+		return jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
 	}
 
 	public long ttlSeconds() {

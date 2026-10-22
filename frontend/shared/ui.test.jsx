@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	click, fakeBackend, fill, formWithTitle, loginResponse, mount, problem, sentBodies, settle, submit, texts,
+	click, fakeBackend, fill, formWithTitle, loginRoutes, mount, problem, sentBodies, settle, submit, texts,
 } from '../test/helpers.js';
 import { isLoggedIn, login, takeLogoutNotice } from './api.js';
 import { CreateUserForm, LoginPage, ProfilePage, UserPage } from './ui.jsx';
@@ -12,7 +12,7 @@ const ME = {
 };
 
 async function loggedInAs(role) {
-	fakeBackend({ 'POST /auth/login': loginResponse({ role }) });
+	fakeBackend(loginRoutes({ ...ME, role }));
 	await login('someone', 'secret-password', { allowedRoles: [role] });
 }
 
@@ -41,7 +41,7 @@ describe('LoginPage', () => {
 	});
 
 	it('refuses a role the app is not for', async () => {
-		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'REGULAR' }) });
+		fakeBackend(loginRoutes(ME));
 		const root = page();
 
 		await fill(root.querySelector('form'), { username: 'james', password: 'secret-password' });

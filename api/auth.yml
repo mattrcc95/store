@@ -80,8 +80,8 @@ components:
         accessToken:
           type: string
           description: |
-            HS256-signed JWT. Claims: `sub` (user id), `username`, `role`, `organizationId` (absent for the
-            SUPER_ADMIN), `ver` (token version), `iss` = `store`, `iat`, `exp`.
+            HS256-signed JWT. Claims: only `sub` (user id), `ver` (token version), `iss` = `store`, `iat`,
+            `exp`. No role, organization or username: read them from `GET /users/me`.
         tokenType:
           type: string
           const: Bearer

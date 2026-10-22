@@ -2,7 +2,7 @@ import { act } from 'preact/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import {
-	click, fakeBackend, fakeIntersectionObserver, fill, goTo, loginResponse, mount, problem, sentBodies, settle,
+	click, fakeBackend, fakeIntersectionObserver, fill, goTo, loginRoutes, mount, problem, sentBodies, settle,
 	submit, texts, type, unmountAll,
 } from '../../test/helpers.js';
 import { App, SEARCH_DELAY_MS } from './App.jsx';
@@ -17,8 +17,7 @@ const GEL = { id: 'a2', code: 'PEN-2', description: 'Gel pen', price: 4 };
 
 async function logIn(root, routes = {}) {
 	const fetchMock = fakeBackend({
-		'POST /auth/login': loginResponse({ sub: JAMES.id, username: JAMES.username, role: JAMES.role }),
-		'GET /users/me': { body: JAMES },
+		...loginRoutes(JAMES),
 		...routes,
 	});
 	await fill(root.querySelector('form'), { username: JAMES.username, password: 'store-dev-password' });

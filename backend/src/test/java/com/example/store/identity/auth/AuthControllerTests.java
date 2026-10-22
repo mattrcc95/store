@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Map;
 
 import javax.crypto.spec.SecretKeySpec;
 
@@ -78,15 +79,15 @@ class AuthControllerTests extends IntegrationTestSupport {
 				.andExpect(jsonPath("$.role").value("ADMIN"));
 	}
 
+	// Only what the server checks; no role, organization or username (readable by anyone holding the token).
 	@Test
-	void tokenCarriesIdRoleOrganizationAndVersion() throws Exception {
+	void tokenCarriesOnlyIdVersionAndStandardClaims() throws Exception {
 		String token = loginBearer("olivia.bennett", PASSWORD);
 		String payload = new String(Base64.getUrlDecoder().decode(token.split("\\.")[1]), StandardCharsets.UTF_8);
 
+		assertThat(JsonPath.<Map<String, Object>>read(payload, "$").keySet())
+				.containsExactlyInAnyOrder("sub", "ver", "iss", "iat", "exp");
 		assertThat(JsonPath.<String>read(payload, "$.sub")).isEqualTo(admin.getId().toString());
-		assertThat(JsonPath.<String>read(payload, "$.username")).isEqualTo("olivia.bennett");
-		assertThat(JsonPath.<String>read(payload, "$.role")).isEqualTo("ADMIN");
-		assertThat(JsonPath.<String>read(payload, "$.organizationId")).isEqualTo(organization.getId().toString());
 		assertThat(JsonPath.<Integer>read(payload, "$.ver")).isZero();
 		assertThat(JsonPath.<String>read(payload, "$.iss")).isEqualTo("store");
 	}

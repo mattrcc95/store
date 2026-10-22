@@ -212,9 +212,6 @@ A JWT signed with HMAC-SHA256, using the server's secret:
 {
   "iss": "store",
   "sub": "8f2c…-user-id",
-  "username": "olivia.bennett",
-  "role": "ADMIN",
-  "organizationId": "8326…-org-id",
   "ver": 0,
   "iat": 1792080000,
   "exp": 1792083600
@@ -222,8 +219,11 @@ A JWT signed with HMAC-SHA256, using the server's secret:
 ```
 
 - `sub` is the user **id**, which never changes. Usernames can change.
-- `username`, `role` and `organizationId` are **for the client's convenience only**. The server never trusts them (see below).
 - `ver` is the user's `token_version` at login time.
+- **Nothing else**, on purpose: no role, organization or username.
+  - The server takes them from the database on every request (see below), so a claim could only tempt someone to trust it someday. With a leaked signing secret, that would let a forged token claim any role.
+  - A JWT is signed, not encrypted: anyone holding a token can read its payload. Keeping profile data out of it keeps it private.
+  - Clients read the role and profile from `GET /users/me`; the apps do this right after login.
 
 ### What happens on every request
 

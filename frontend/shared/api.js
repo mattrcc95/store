@@ -20,8 +20,8 @@ let logoutNotice = null;
 let expiryTimer = null;
 const listeners = new Set();
 
-// A JWT's payload (base64url JSON). Read for display and routing only (expiry, role): the backend never
-// trusts it, and every permission is enforced there.
+// A JWT's payload (base64url JSON). Read for the expiry only: it carries no role or profile data (the backend
+// never trusts claims, and every permission is enforced there).
 function decode(jwt) {
 	return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
 }
@@ -57,10 +57,12 @@ function setToken(value) {
 }
 
 // Logs in only users whose role this app is meant for; anyone else is refused (the backend would answer
-// their API calls with 403/404 anyway, the app just doesn't let them in).
+// their API calls with 403/404 anyway, the app just doesn't let them in). The token has no role in it: the
+// role comes from GET /users/me, asked with the new token before the session starts.
 export async function login(username, password, { allowedRoles, wrongRoleMessage }) {
 	const { accessToken } = await api('/auth/login', { method: 'POST', body: { username, password } });
-	if (!allowedRoles.includes(decode(accessToken).role)) {
+	const me = await api('/users/me', { bearer: accessToken });
+	if (!allowedRoles.includes(me.role)) {
 		throw new ApiError(403, { detail: wrongRoleMessage });
 	}
 	setToken(accessToken);
@@ -78,9 +80,10 @@ if (token) {
 
 // ---- requests ----
 
-export async function api(path, { method = 'GET', body } = {}) {
+// bearer: a token to use instead of the session's (login checks the role before the session starts).
+export async function api(path, { method = 'GET', body, bearer = token } = {}) {
 	const headers = {};
-	if (token) headers.Authorization = `Bearer ${token}`;
+	if (bearer) headers.Authorization = `Bearer ${bearer}`;
 	if (body !== undefined) headers['Content-Type'] = 'application/json';
 	let response;
 	try {
