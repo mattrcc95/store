@@ -66,6 +66,15 @@ class SuperAdminInitializerTests extends IntegrationTestSupport {
 	}
 
 	@Test
+	void missingUsernameStopsStartup() {
+		assertThatThrownBy(() -> initializerWith(null, "long-enough-password").run(null))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("STORE_SUPER_ADMIN_USERNAME");
+		assertThatThrownBy(() -> initializerWith(" ", "long-enough-password").run(null))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
 	void missingPasswordStopsStartupWhenSuperAdminMustBeCreated() {
 		userRepository.delete(superAdmin());
 

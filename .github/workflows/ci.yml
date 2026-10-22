@@ -154,3 +154,35 @@ jobs:
       # Vitest in a simulated browser (happy-dom); the backend is faked, no services needed.
       - name: Run all tests
         run: npm test
+
+  # Continuous deployment of main to Render (see README "Deployment"). Runs only for pushes to main, after every
+  # test job that ran has passed, and redeploys only the parts whose chain ran. Render's own auto-deploy is off,
+  # so nothing untested goes live. The deploy hook URLs are repository secrets (anyone holding one can trigger a
+  # deploy); a missing one skips that part with a warning, so CI stays green before the hosting exists.
+  deploy:
+    name: Deploy to Render
+    needs: [changes, backend-test, frontend-test]
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the deploy hooks
+        env:
+          BACKEND: ${{ needs.changes.outputs.backend }}
+          FRONTEND: ${{ needs.changes.outputs.frontend }}
+          BACKEND_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_BACKEND }}
+          CLIENT_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_CLIENT }}
+          CONSOLE_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_CONSOLE }}
+        run: |
+          deploy() {
+            if [ -z "$2" ]; then
+              echo "::warning::$1 not deployed: its deploy hook secret is not set"
+              return
+            fi
+            curl -fsS -X POST "$2" > /dev/null
+            echo "$1: deploy triggered" >> "$GITHUB_STEP_SUMMARY"
+          }
+          [ "$BACKEND" = "true" ] && deploy "Backend" "$BACKEND_HOOK"
+          [ "$FRONTEND" = "true" ] && deploy "Client" "$CLIENT_HOOK" && deploy "Master console" "$CONSOLE_HOOK"
+          echo "Done (backend changed: $BACKEND, frontend changed: $FRONTEND)" >> "$GITHUB_STEP_SUMMARY"

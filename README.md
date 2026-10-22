@@ -25,7 +25,7 @@ Prerequisites:
 - Docker Desktop, running;
 - Node.js 24 (with npm).
 
-1. **Local settings.** Create `backend/src/main/resources/application-local.properties` with the JWT secret and the SUPER_ADMIN password. The file is git-ignored, and the template is in [backend/README.md](backend/README.md#running-locally).
+1. **Local settings.** Create `backend/src/main/resources/application-local.properties` with the JWT secret and the SUPER_ADMIN username and password. The file is git-ignored, and the template is in [backend/README.md](backend/README.md#running-locally).
 
 2. **Start the three apps.** In IntelliJ, run **Store (all)**: it starts the three run configurations below together. Or use three terminals:
 
@@ -83,7 +83,7 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
   - no delete: organizations are removed only manually in the database (see `backend/README.md`, "Purging an organization").
 - **Organization page:** its users, plus "add an ADMIN". An organization's last ADMIN can't be deleted; the console explains that another ADMIN has to be added first.
 - **All users:** every user, with a filter by organization. Details, and delete for anyone except yourself.
-- **Own profile:** name, surname and password. The username `m.ricci` is fixed.
+- **Own profile:** name, surname and password. The username (`m.ricci` locally) is fixed.
 
 ### Behaviour shared by both apps
 
@@ -160,3 +160,16 @@ Detect changes ─┤
 | manual run, or unknown base commit (new branch, force push) | both chains |
 
 A chain that isn't needed shows as **skipped**. That also counts as passing if these checks are ever made required for merging.
+
+On a **push to `main`** a last job, **Deploy to Render**, runs once every test job that ran has passed (skipped ones are fine). It redeploys only what changed: the backend if the backend chain ran, both frontends if the frontend chain ran. See [Deployment](#deployment).
+
+### First-time setup
+
+1. **Neon:** sign up (GitHub login), create project `store` in **AWS Europe Central (Frankfurt)**, Postgres 17. From *Connect*, take the **direct** (not pooled) connection details. The JDBC URL is
+   `jdbc:postgresql://<host>/<database>?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory`
+   (full certificate check against the JVM's trusted CAs); user and password go into their own variables, not into the URL.
+2. **Render:** sign up (GitHub login, grant access to this repository only), then *New → Blueprint*, pick this repository. Render reads `render.yaml` and asks for the `sync: false` values: the three datasource values from step 1 and the SUPER_ADMIN username (not `m.ricci`), a long random password, name and surname.
+3. Check that the three URLs Render assigns are `https://<service name>.onrender.com`. If one differs, update `connect-src`, `VITE_API_URL` and `STORE_CORS_ALLOWED_ORIGINS` in `render.yaml`.
+4. **Articles:** run [`deploy/articles.sql`](deploy/articles.sql) once against Neon (same 200 articles as the local seeder; running it again changes nothing): `psql "<Neon connection string>" -f deploy/articles.sql`, or paste it into Neon's SQL editor.
+5. **Deploy hooks:** for each Render service, *Settings → Deploy Hook*: copy the URL into the GitHub repository secret `RENDER_DEPLOY_HOOK_BACKEND`, `RENDER_DEPLOY_HOOK_CLIENT` or `RENDER_DEPLOY_HOOK_CONSOLE`. Until a secret exists, the deploy job skips that part with a warning.
+6. Log in to the master console, then create organizations and users. Seeders don't run outside the `local` profile, so the hosted database starts with the SUPER_ADMIN only.

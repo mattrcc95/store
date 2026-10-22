@@ -1,0 +1,8 @@
+# Only what the image build needs; above all, never the git-ignored local settings.
+target/
+**/application-local.properties
+**/sample-curls.txt
+compose.yaml
+README.md
+Dockerfile
+.dockerignore
