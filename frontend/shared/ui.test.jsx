@@ -105,7 +105,7 @@ describe('ProfilePage', () => {
 	});
 
 	it('locks the SUPER_ADMIN username', () => {
-		const root = page({ ...ME, username: 'm.ricci', role: 'SUPER_ADMIN', organization: null }, { usernameLocked: true });
+		const root = page({ ...ME, username: 'super.admin', role: 'SUPER_ADMIN', organization: null }, { usernameLocked: true });
 
 		expect(form(root).querySelector('input[name="username"]').disabled).toBe(true);
 		expect(form(root).querySelector('input[name="name"]').disabled).toBe(false);

@@ -7,7 +7,7 @@ import { App } from './App.jsx';
 
 const ORG1 = { id: 'o1', name: 'organization_1' };
 const ORG2 = { id: 'o2', name: 'organization_2' };
-const ME = { id: 'sa', name: 'M', surname: 'Ricci', username: 'm.ricci', role: 'SUPER_ADMIN', organization: null };
+const ME = { id: 'sa', name: 'Super', surname: 'Admin', username: 'super.admin', role: 'SUPER_ADMIN', organization: null };
 const ADA = { id: 'u1', name: 'Ada', surname: 'One', username: 'ada.one', role: 'ADMIN', organization: ORG1 };
 const BEN = { id: 'u2', name: 'Ben', surname: 'Two', username: 'ben.two', role: 'REGULAR', organization: ORG1 };
 const CLEO = { id: 'u3', name: 'Cleo', surname: 'Three', username: 'cleo.three', role: 'ADMIN', organization: ORG2 };
@@ -20,7 +20,7 @@ async function logInAsSuperAdmin(root, routes = {}) {
 		'GET /users': { body: [ME, ADA, BEN, CLEO] },
 		...routes,
 	});
-	await fill(root.querySelector('form'), { username: 'm.ricci', password: 'super-secret-1' });
+	await fill(root.querySelector('form'), { username: 'super.admin', password: 'super-secret-1' });
 	await submit(root.querySelector('form'));
 	await settle();
 	return fetchMock;
@@ -88,7 +88,7 @@ describe('Master console', () => {
 		const root = mount(<App />);
 		await logInAsSuperAdmin(root, { 'GET /users?organizationId=o2': { body: [CLEO] } });
 		await goTo('/users');
-		expect(texts(root, 'tbody td:first-child')).toEqual(['m.ricci', 'ada.one', 'ben.two', 'cleo.three']);
+		expect(texts(root, 'tbody td:first-child')).toEqual(['super.admin', 'ada.one', 'ben.two', 'cleo.three']);
 
 		const select = root.querySelector('select');
 		select.value = 'o2';

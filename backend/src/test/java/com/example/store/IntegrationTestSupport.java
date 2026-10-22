@@ -39,7 +39,7 @@ public abstract class IntegrationTestSupport {
 	protected static final String PASSWORD = "s3cret";
 
 	// Must match store.super-admin.* in application-test.properties.
-	protected static final String SUPER_ADMIN_USERNAME = "m.ricci";
+	protected static final String SUPER_ADMIN_USERNAME = "super.admin";
 
 	protected static final String SUPER_ADMIN_PASSWORD = "super-admin-test-password";
 

@@ -89,7 +89,7 @@ describe('Store client', () => {
 		const root = mount(<App />);
 		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'SUPER_ADMIN' }) });
 
-		await fill(root.querySelector('form'), { username: 'm.ricci', password: 'super-secret-1' });
+		await fill(root.querySelector('form'), { username: 'super.admin', password: 'super-secret-1' });
 		await submit(root.querySelector('form'));
 
 		expect(texts(root, '.banner.error')).toEqual(['The SUPER_ADMIN logs in to the master console, not here.']);

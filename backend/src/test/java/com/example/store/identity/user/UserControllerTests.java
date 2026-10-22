@@ -151,7 +151,7 @@ class UserControllerTests extends IntegrationTestSupport {
 		perform(superAdmin, get("/users"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[*].username").value(containsInAnyOrder(
-						"m.ricci", "admin1", "regular1a", "regular1b", "admin2", "regular2")));
+						"super.admin", "admin1", "regular1a", "regular1b", "admin2", "regular2")));
 		perform(superAdmin, get("/users").param("organizationId", org2.getId().toString()))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[*].username").value(containsInAnyOrder("admin2", "regular2")));
@@ -200,7 +200,7 @@ class UserControllerTests extends IntegrationTestSupport {
 	void everybodyReadsThemselves() throws Exception {
 		perform(superAdmin, get("/users/me"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.username").value("m.ricci"))
+				.andExpect(jsonPath("$.username").value("super.admin"))
 				.andExpect(jsonPath("$.organization").isEmpty());
 		perform(admin1, get("/users/me"))
 				.andExpect(status().isOk())
@@ -269,11 +269,11 @@ class UserControllerTests extends IntegrationTestSupport {
 		perform(superAdmin, patch("/users/me"), "{\"username\":\"someone.else\"}")
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.detail").value("The SUPER_ADMIN username cannot be changed"));
-		perform(superAdmin, patch("/users/me"), "{\"username\":\"m.ricci\",\"name\":\"Matt\"}")
+		perform(superAdmin, patch("/users/me"), "{\"username\":\"super.admin\",\"name\":\"Sam\"}")
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.name").value("Matt"));
+				.andExpect(jsonPath("$.name").value("Sam"));
 
-		assertThat(superAdmin().getUsername()).isEqualTo("m.ricci");
+		assertThat(superAdmin().getUsername()).isEqualTo("super.admin");
 	}
 
 	@Test
@@ -370,7 +370,7 @@ class UserControllerTests extends IntegrationTestSupport {
 		perform(regular1a, patch("/users/me"), "{\"username\":\"Regular1A\"}")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.username").value("regular1a"));
-		perform(superAdmin, patch("/users/me"), "{\"username\":\"M.Ricci\"}").andExpect(status().isOk());
+		perform(superAdmin, patch("/users/me"), "{\"username\":\"Super.Admin\"}").andExpect(status().isOk());
 	}
 
 	@Test

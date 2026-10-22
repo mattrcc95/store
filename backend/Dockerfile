@@ -1,6 +1,6 @@
 # Production image of the backend. Build context = backend/ (see .dockerignore):
 #   docker build -t store-backend backend
-# Configuration comes only from environment variables at run time (see README "Deployment"); nothing secret is
+# Configuration comes only from environment variables at run time (see the root README, "Deployment"); nothing secret is
 # baked into the image.
 
 FROM eclipse-temurin:17-jdk AS build

@@ -155,8 +155,8 @@ jobs:
       - name: Run all tests
         run: npm test
 
-  # Continuous deployment of main to Render (see README "Deployment"). Runs only for pushes to main, after every
-  # test job that ran has passed, and redeploys only the parts whose chain ran. Render's own auto-deploy is off,
+  # Continuous deployment of main to Render (see the root README, "Deployment"). Runs only for pushes to main,
+  # after every test job that ran has passed, and redeploys only the parts whose chain ran. Render's own auto-deploy is off,
   # so nothing untested goes live. The deploy hook URLs are repository secrets (anyone holding one can trigger a
   # deploy); a missing one skips that part with a warning, so CI stays green before the hosting exists.
   deploy:
