@@ -25,7 +25,7 @@ Backend of a multi-organization store, built with Spring Boot (the browser apps 
 | Database | PostgreSQL 17; schema managed by Flyway; Hibernate only validates it |
 | Local infra | Docker Compose (`compose.yaml`), started automatically by `spring-boot-docker-compose` |
 | Tests | JUnit 5, MockMvc, Testcontainers (throwaway Postgres) |
-| CI | GitHub Actions: build, then test, on PRs into `main` and pushes to `main` |
+| CI | GitHub Actions: build, then test, on PRs into `main` and pushes to `main`; a `v*` tag on `main` also deploys (see the root README) |
 
 ## Running locally
 

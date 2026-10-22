@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # A release: a v* tag on a commit of main runs everything and deploys that commit (job "deploy").
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -27,17 +29,34 @@ jobs:
     outputs:
       backend: ${{ steps.diff.outputs.backend }}
       frontend: ${{ steps.diff.outputs.frontend }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      # Compares with the PR's base, or with the previous tip of main on a push. Workflow changes, manual runs
-      # and an unknown base (new branch, force push) run everything.
+      # Only commits that are on main can be released; anything else stops the run here, before any build.
+      - name: Check the release tag
+        id: release
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha=$(git rev-parse "HEAD^{commit}")
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::Tag $TAG points to $sha, which is not on main: not released"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Release $TAG = $sha (on main)" >> "$GITHUB_STEP_SUMMARY"
+
+      # Compares with the PR's base, or with the previous tip of main on a push. Release tags, workflow changes,
+      # manual runs and an unknown base (new branch, force push) run everything.
       - name: Compare with the base
         id: diff
         env:
           EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           run_all() {
@@ -46,6 +65,7 @@ jobs:
             echo "Running both chains: $1" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           }
+          [ "$REF_TYPE" = "tag" ] && run_all "release tag"
           [ "$EVENT" = "workflow_dispatch" ] && run_all "manual run"
           git cat-file -e "${BASE}^{commit}" 2>/dev/null || run_all "base commit '${BASE}' unknown"
 
@@ -155,34 +175,39 @@ jobs:
       - name: Run all tests
         run: npm test
 
-  # Continuous deployment of main to Render (see the root README, "Deployment"). Runs only for pushes to main,
-  # after every test job that ran has passed, and redeploys only the parts whose chain ran. Render's own auto-deploy is off,
-  # so nothing untested goes live. The deploy hook URLs are repository secrets (anyone holding one can trigger a
-  # deploy); a missing one skips that part with a warning, so CI stays green before the hosting exists.
+  # Release to Render (see the root README, "Deployment"): only for a pushed v* tag, after the tag check and every
+  # build and test job have passed (a tag always runs both chains). Pushes to main never deploy. Each service is
+  # told to deploy exactly the tagged commit (deploy hook + &ref=<sha>), even if main has moved on meanwhile.
+  # Render's own auto-deploy is off, so nothing else goes live. The hook URLs are repository secrets (anyone
+  # holding one can trigger a deploy); a missing one fails the release. Releases never overlap: a second tag
+  # waits for the first deploy job to finish.
   deploy:
     name: Deploy to Render
     needs: [changes, backend-test, frontend-test]
-    if: >-
-      always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: github.ref_type == 'tag'
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Trigger the deploy hooks
         env:
-          BACKEND: ${{ needs.changes.outputs.backend }}
-          FRONTEND: ${{ needs.changes.outputs.frontend }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ needs.changes.outputs.sha }}
           BACKEND_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_BACKEND }}
           CLIENT_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_CLIENT }}
           CONSOLE_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_CONSOLE }}
         run: |
-          deploy() {
-            if [ -z "$2" ]; then
-              echo "::warning::$1 not deployed: its deploy hook secret is not set"
-              return
-            fi
-            curl -fsS -X POST "$2" > /dev/null
-            echo "$1: deploy triggered" >> "$GITHUB_STEP_SUMMARY"
-          }
-          [ "$BACKEND" = "true" ] && deploy "Backend" "$BACKEND_HOOK"
-          [ "$FRONTEND" = "true" ] && deploy "Client" "$CLIENT_HOOK" && deploy "Master console" "$CONSOLE_HOOK"
-          echo "Done (backend changed: $BACKEND, frontend changed: $FRONTEND)" >> "$GITHUB_STEP_SUMMARY"
+          missing=""
+          [ -n "$BACKEND_HOOK" ] || missing="$missing RENDER_DEPLOY_HOOK_BACKEND"
+          [ -n "$CLIENT_HOOK" ] || missing="$missing RENDER_DEPLOY_HOOK_CLIENT"
+          [ -n "$CONSOLE_HOOK" ] || missing="$missing RENDER_DEPLOY_HOOK_CONSOLE"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. Nothing deployed."
+            exit 1
+          fi
+          # The hook URLs already carry ?key=..., so the commit goes in as &ref=.
+          for part in "Backend|$BACKEND_HOOK" "Client|$CLIENT_HOOK" "Master console|$CONSOLE_HOOK"; do
+            curl -fsS -X POST "${part#*|}&ref=$SHA" > /dev/null
+            echo "${part%%|*}: deploy of $TAG ($SHA) triggered" >> "$GITHUB_STEP_SUMMARY"
+          done

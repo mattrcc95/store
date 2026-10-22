@@ -143,7 +143,7 @@ frontend/
 
 ## CI
 
-GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests into `main` and on pushes to `main`. A first job, **Detect changes**, decides what to run. Then two independent chains run in parallel, and each test job starts as soon as its own build has passed:
+GitHub Actions (`.github/workflows/ci.yml`) runs on pull requests into `main`, on pushes to `main` and on pushed `v*` tags (releases). A first job, **Detect changes**, decides what to run. Then two independent chains run in parallel, and each test job starts as soon as its own build has passed:
 
 ```
                 ┌──▶ Backend build  ──▶  Backend test    (only if backend/ changed)
@@ -158,14 +158,25 @@ Detect changes ─┤
 | `.github/workflows/**` | both chains |
 | only docs, `.run/`, `CLAUDE.md`, … | nothing |
 | manual run, or unknown base commit (new branch, force push) | both chains |
+| `v*` tag | both chains, then **Deploy to Render** (see below) |
 
 A chain that isn't needed shows as **skipped**. That also counts as passing if these checks are ever made required for merging.
 
-On a **push to `main`** a last job, **Deploy to Render**, runs once every test job that ran has passed (skipped ones are fine). It redeploys only what changed: the backend if the backend chain ran, both frontends if the frontend chain ran. See [Deployment](#deployment).
+Pushes and merges to `main` **never deploy**. A release is a `v*` tag pushed for a commit of `main`:
+
+```
+Detect changes + tag check ──▶ both chains (build ──▶ test) ──▶ Deploy to Render
+```
+
+1. **Tag check** (in *Detect changes*): the tagged commit must be on `main`, otherwise the run stops before any build.
+2. Both chains build and test that commit, whatever changed.
+3. **Deploy to Render**, only if everything passed: it tells the backend and both frontends to deploy **exactly the tagged commit**, even if `main` has moved on since. All three secrets `RENDER_DEPLOY_HOOK_*` must exist, or the release fails without deploying anything. Two releases never deploy at the same time: the second waits for the first.
+
+See [Deployment](#deployment) for how to release and roll back.
 
 ## Deployment
 
-The `main` branch is hosted on free tiers and redeployed after every merge whose tests pass. The database stays between deploys, and Flyway applies new migrations to it when the new backend starts. If a migration fails, the new backend doesn't start and the previous one keeps serving.
+The hosted environment runs the latest **release**: a `v*` tag on `main` whose build and tests pass (see [CI](#ci)). Merging into `main` alone deploys nothing. The database stays between deploys, and Flyway applies new migrations to it when the new backend starts. If a migration fails, the new backend doesn't start and the previous one keeps serving.
 
 | Part | Where | Notes |
 |---|---|---|
@@ -177,6 +188,36 @@ Everything is declared in [`render.yaml`](render.yaml) (a Render Blueprint) exce
 
 > **Migrations are permanent once deployed.** After the hosted database has applied a `V<n>` script, that script must never be edited, squashed, renamed or deleted: every database change is a new migration.
 
+### Releasing
+
+From an up-to-date `main` (versions like `v0.1.0`, `v0.2.0`, …):
+
+```bash
+git switch main && git pull
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
+```
+
+Or in the GitHub web UI, which creates tags through releases:
+
+1. *Releases → Draft a new release*.
+2. *Choose a tag*: type a new name starting with `v` (e.g. `v0.1.0`), then *Create new tag on publish*.
+3. *Target*: leave `main` (the default).
+4. **Publish release**: the tag is created now, and that starts the release run.
+
+Watch out:
+
+- **Save draft doesn't deploy.** A draft release creates no tag, so nothing runs until it is published.
+- **The target must be `main`.** Another branch, or a commit that isn't on `main`, is refused by the tag check, and nothing is deployed.
+- **The name must start with `v`.** Other tags (e.g. `release-1`) start no run.
+
+Publishing also sends a "release published" event, which the workflow doesn't listen to: one release, one run.
+
+Either way, follow the run in the **Actions** tab; its summary lists what was deployed.
+
+- **A release failed** (tests, tag check, missing secret): nothing was deployed. Fix it on `main` and tag a new version. Don't move or reuse a tag.
+- **Roll back:** in *Actions*, open the run of an earlier tag and choose *Re-run all jobs*: it deploys that tag's commit again (GitHub allows re-runs for 30 days; for an older release, revert on `main` and tag a new version). A rollback doesn't undo migrations: the older backend has to work with the newer schema, or startup fails (`ddl-auto=validate`) and Render keeps the current version.
+
 ### First-time setup
 
 1. **Neon:** sign up (GitHub login), create project `store` in **AWS Europe Central (Frankfurt)**, Postgres 17. From *Connect*, take the **direct** (not pooled) connection details. The JDBC URL is
@@ -185,5 +226,6 @@ Everything is declared in [`render.yaml`](render.yaml) (a Render Blueprint) exce
 2. **Render:** sign up (GitHub login, grant access to this repository only), then *New → Blueprint*, pick this repository. Render reads `render.yaml` and asks for the `sync: false` values: the three datasource values from step 1 and the SUPER_ADMIN username (not `super.admin`), a long random password, name and surname.
 3. Check that the three URLs Render assigns are `https://<service name>.onrender.com`. If one differs, update `connect-src`, `VITE_API_URL` and `STORE_CORS_ALLOWED_ORIGINS` in `render.yaml`.
 4. **Articles:** run [`deploy/articles.sql`](deploy/articles.sql) once against Neon (same 200 articles as the local seeder; running it again changes nothing): `psql "<Neon connection string>" -f deploy/articles.sql`, or paste it into Neon's SQL editor.
-5. **Deploy hooks:** for each Render service, *Settings → Deploy Hook*: copy the URL into the GitHub repository secret `RENDER_DEPLOY_HOOK_BACKEND`, `RENDER_DEPLOY_HOOK_CLIENT` or `RENDER_DEPLOY_HOOK_CONSOLE`. Until a secret exists, the deploy job skips that part with a warning.
-6. Log in to the master console, then create organizations and users. Seeders don't run outside the `local` profile, so the hosted database starts with the SUPER_ADMIN only.
+5. **Deploy hooks:** for each Render service, *Settings → Deploy Hook*: copy the URL into the GitHub repository secret `RENDER_DEPLOY_HOOK_BACKEND`, `RENDER_DEPLOY_HOOK_CLIENT` or `RENDER_DEPLOY_HOOK_CONSOLE`. 
+6. **First release:** tag `main` (see [Releasing](#releasing)).
+7. Log in to the master console, then create organizations and users. Seeders don't run outside the `local` profile, so the hosted database starts with the SUPER_ADMIN only.
