@@ -33,7 +33,7 @@ class SuperAdminInitializerTests extends IntegrationTestSupport {
 	}
 
 	private SuperAdminInitializer initializerWith(String username, String password) {
-		return new SuperAdminInitializer(new SuperAdminProperties(username, password, "Mario", "Ricci"), userDao,
+		return new SuperAdminInitializer(new SuperAdminProperties(username, password, "Fresh", "Admin"), userDao,
 				passwordHasher);
 	}
 
@@ -62,7 +62,7 @@ class SuperAdminInitializerTests extends IntegrationTestSupport {
 	void differentConfiguredUsernameStopsStartup() {
 		assertThatThrownBy(() -> initializerWith("someone.else", "long-enough-password").run(null))
 				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("'m.ricci'");
+				.hasMessageContaining("'super.admin'");
 	}
 
 	@Test
@@ -93,7 +93,7 @@ class SuperAdminInitializerTests extends IntegrationTestSupport {
 		initializerWith(SUPER_ADMIN_USERNAME, "fresh-password").run(null);
 
 		User superAdmin = superAdmin();
-		assertThat(superAdmin.getName()).isEqualTo("Mario");
+		assertThat(superAdmin.getName()).isEqualTo("Fresh");
 		assertThat(passwordEncoder.matches("fresh-password", superAdmin.getPasswordHash())).isTrue();
 		userRepository.delete(superAdmin);
 	}

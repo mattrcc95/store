@@ -38,7 +38,7 @@ Prerequisites: JDK 17 and Docker Desktop running. All commands below run from th
    store.jwt.secret=<random secret>
 
    # The SUPER_ADMIN's username, checked at every startup (see "Bootstrap")
-   store.super-admin.username=m.ricci
+   store.super-admin.username=super.admin
 
    # Only used to create the SUPER_ADMIN on first start
    store.super-admin.password=<your password>
@@ -90,6 +90,8 @@ Useful commands:
 
 The app **refuses to start** if the JWT secret is missing or too short, if the SUPER_ADMIN username is missing, or if the SUPER_ADMIN has to be created but its password, name or surname is missing.
 
+In the hosted environment these are Render env vars (declared in `render.yaml`): see [Deployment](../README.md#deployment) in the root README.
+
 `application-local.properties` and `sample-curls.txt` never end up in a jar (excluded by `maven-jar-plugin`) or in the Docker image (`.dockerignore`), even when built on a machine that has them.
 
 ## Concepts
@@ -138,7 +140,7 @@ Rules enforced by the application:
 | Situation | What happens |
 |---|---|
 | No username configured | Startup fails |
-| No SUPER_ADMIN in the DB | Creates it with the configured username (`m.ricci` locally and in tests), password, name and surname. Fails startup if any of them is missing. |
+| No SUPER_ADMIN in the DB | Creates it with the configured username (`super.admin` locally and in tests), password, name and surname. Fails startup if any of them is missing. |
 | The configured user exists as SUPER_ADMIN | Nothing. A password changed later through the API is **not** overwritten. |
 | The SUPER_ADMIN has a different username, or the configured username belongs to a normal user | Startup fails with an explanation |
 

@@ -1,4 +1,4 @@
--- One-time import of the article catalog into the hosted database (see README "Deployment"). Same 200 sample
+-- One-time import of the article catalog into the hosted database (see the root README, "Deployment"). Same 200 sample
 -- articles as DevArticleSeeder (local profile): every product in every color, codes ART-0001..ART-0200, each
 -- color adding 0.10 to the product's base price. Safe to run again: existing codes are left as they are.
 --   psql "<Neon connection string>" -f deploy/articles.sql
