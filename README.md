@@ -16,6 +16,7 @@ A multi-organization store. This first part covers **who can use the system and 
 | [`frontend/client/`](frontend/client) | **Store client**, for ADMIN and REGULAR users | http://localhost:5173 |
 | [`frontend/master-console/`](frontend/master-console) | **Master console**, for the SUPER_ADMIN only | http://localhost:5174 |
 | [`frontend/shared/`](frontend/shared) | Code both apps share: API client, login session, UI components, styles | |
+| [`api/`](api) | The API contract both sides follow: OpenAPI 3.1 specs, one per area (auth, users, organizations, articles, sales) | |
 
 ## Quick start
 

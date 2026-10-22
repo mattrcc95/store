@@ -1,0 +1,316 @@
+openapi: 3.1.0
+info:
+  title: Store API — users
+  version: 1.0.0
+  description: |
+    Users and their own profile. Roles:
+    - **SUPER_ADMIN** (exactly one, no organization): creates ADMINs, sees and deletes every user but himself.
+    - **ADMIN** (in one organization): creates, sees and deletes the REGULARs of their own organization.
+    - **REGULAR** (in one organization): only `/users/me`.
+
+    Users outside the caller's reach answer 404, exactly like users that don't exist. Nobody edits another
+    user: there is no `PATCH /users/{id}`.
+
+    Java DTOs: `com.example.store.api.user`.
+servers:
+  - url: http://localhost:8080
+    description: Local backend
+security:
+  - bearerAuth: []
+tags:
+  - name: users
+paths:
+  /users:
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: Create a user (SUPER_ADMIN, ADMIN)
+      description: |
+        The role is never sent; it follows from the caller:
+        - SUPER_ADMIN → creates an **ADMIN**; `organizationId` is required (unknown organization → 404).
+        - ADMIN → creates a **REGULAR** in the ADMIN's own organization; `organizationId` must be absent.
+
+        REGULAR → 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+            example:
+              name: John
+              surname: Doe
+              username: john.doe
+              password: s3cret-pass
+              organizationId: 3f2a1b4c-5d6e-4f70-8192-a3b4c5d6e7f8
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location:
+              description: '`/users/{id}` of the new user.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: |
+            Validation failed, e.g. `errors.password` = `it must be at least 8 characters` (or `it must not exceed
+            72 bytes`), `errors.organizationId` = `it is required when creating an ADMIN` / `it must not be set:
+            new users join your organization`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/ValidationProblem'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+        '409':
+          description: The username is already taken (in any letter case).
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: List the users the caller manages (SUPER_ADMIN, ADMIN)
+      description: |
+        - SUPER_ADMIN: every user, or only those of `organizationId` when given.
+        - ADMIN: the REGULARs of their own organization; an `organizationId` of another organization gives an
+          empty list.
+
+        Not paginated. REGULAR → 403.
+      parameters:
+        - name: organizationId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The users.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+
+  /users/me:
+    get:
+      tags: [users]
+      operationId: getMe
+      summary: Get the caller's own profile (everybody)
+      responses:
+        '200':
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+
+    patch:
+      tags: [users]
+      operationId: updateMe
+      summary: Edit the caller's own profile (everybody)
+      description: |
+        Partial update: fields left out stay unchanged; a field sent as `null` or blank is a 400. Role and
+        organization can't be changed (sending them is an unknown field → 400).
+
+        - A new **password** bumps the user's token version: every token of the user, including the one used
+          for this request, stops working → log in again.
+        - The SUPER_ADMIN can't change the **username** (403); sending the current one is fine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatchRequest'
+            example:
+              surname: Smith
+      responses:
+        '200':
+          description: The updated profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          description: The SUPER_ADMIN tried to change his username.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+        '409':
+          description: The new username is already taken (in any letter case).
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: Get one user (SUPER_ADMIN, ADMIN)
+      description: SUPER_ADMIN → any user; ADMIN → the REGULARs of their own organization (others → 404).
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Delete a user (SUPER_ADMIN, ADMIN)
+      description: |
+        SUPER_ADMIN → any user but himself; ADMIN → the REGULARs of their own organization (others → 404).
+        An organization always keeps at least one ADMIN: deleting its last ADMIN is a 409.
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          description: Not allowed, e.g. the SUPER_ADMIN deleting himself (`You cannot delete yourself`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+        '409':
+          description: |
+            The user is the last ADMIN of the organization (`... an organization always keeps at least one, add
+            another ADMIN first`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './common.yml#/components/securitySchemes/bearerAuth'
+  schemas:
+    Role:
+      type: string
+      description: Java `Role`.
+      enum: [SUPER_ADMIN, ADMIN, REGULAR]
+
+    UserCreateRequest:
+      type: object
+      description: Java `UserCreateRequest`.
+      required: [name, surname, username, password]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+        surname:
+          type: string
+          minLength: 1
+        username:
+          type: string
+          minLength: 1
+          description: Unique, case-insensitive (stored trimmed and lowercased).
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: At least 8 characters and at most 72 bytes in UTF-8 (BCrypt limit). Never returned.
+        organizationId:
+          type: string
+          format: uuid
+          description: Required for the SUPER_ADMIN, must be absent for an ADMIN.
+
+    UserPatchRequest:
+      type: object
+      description: Java `UserPatchRequest`. Every field optional; sent fields must be non-null and non-blank.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+        surname:
+          type: string
+          minLength: 1
+        username:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          format: password
+          minLength: 8
+
+    UserResponse:
+      type: object
+      description: Java `UserResponse`. Never contains the password.
+      required: [id, name, surname, username, role, organization]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        surname:
+          type: string
+        username:
+          type: string
+          description: Lowercase.
+        role:
+          $ref: '#/components/schemas/Role'
+        organization:
+          description: '`null` for the SUPER_ADMIN.'
+          oneOf:
+            - $ref: './organizations.yml#/components/schemas/OrganizationResponse'
+            - type: 'null'
+      example:
+        id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+        name: John
+        surname: Doe
+        username: john.doe
+        role: REGULAR
+        organization:
+          id: 3f2a1b4c-5d6e-4f70-8192-a3b4c5d6e7f8
+          name: organization_1

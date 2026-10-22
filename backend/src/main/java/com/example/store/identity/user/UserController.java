@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.store.api.user.UserCreateRequest;
+import com.example.store.api.user.UserPatchRequest;
+import com.example.store.api.user.UserResponse;
 import com.example.store.identity.auth.AuthenticatedUser;
 
 // Who may call what is decided in SecurityConfig (by role) and UserService/UserAccessPolicy (by target).
@@ -32,15 +35,19 @@ public class UserController {
 	}
 
 	@PostMapping
-	public ResponseEntity<UserResponse> create(@AuthenticationPrincipal AuthenticatedUser actor,
-			@Valid @RequestBody UserCreateRequest request) {
+	public ResponseEntity<UserResponse> create(
+			@AuthenticationPrincipal AuthenticatedUser actor,
+			@Valid @RequestBody UserCreateRequest request
+	) {
 		UserResponse created = userService.create(actor, request);
 		return ResponseEntity.created(URI.create("/users/" + created.id())).body(created);
 	}
 
 	@GetMapping
-	public List<UserResponse> findAll(@AuthenticationPrincipal AuthenticatedUser actor,
-			@RequestParam(required = false) UUID organizationId) {
+	public List<UserResponse> findAll(
+			@AuthenticationPrincipal AuthenticatedUser actor,
+			@RequestParam(required = false) UUID organizationId
+	) {
 		return userService.findAll(actor, organizationId);
 	}
 
@@ -50,8 +57,10 @@ public class UserController {
 	}
 
 	@PatchMapping("/me")
-	public UserResponse updateMe(@AuthenticationPrincipal AuthenticatedUser actor,
-			@Valid @RequestBody UserPatchRequest request) {
+	public UserResponse updateMe(
+			@AuthenticationPrincipal AuthenticatedUser actor,
+			@Valid @RequestBody UserPatchRequest request
+	) {
 		return userService.updateMe(actor, request);
 	}
 
@@ -61,8 +70,7 @@ public class UserController {
 	}
 
 	@DeleteMapping("/{id}")
-	public ResponseEntity<Void> delete(@AuthenticationPrincipal AuthenticatedUser actor,
-			@PathVariable UUID id) {
+	public ResponseEntity<Void> delete(@AuthenticationPrincipal AuthenticatedUser actor, @PathVariable UUID id) {
 		userService.delete(actor, id);
 		return ResponseEntity.noContent().build();
 	}

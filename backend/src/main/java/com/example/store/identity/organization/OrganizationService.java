@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.store.api.organization.OrganizationRequest;
+import com.example.store.api.organization.OrganizationResponse;
 import com.example.store.common.ApiException;
 
 // Only reachable by the SUPER_ADMIN (enforced in SecurityConfig).
@@ -22,15 +24,15 @@ public class OrganizationService {
 	@Transactional
 	public OrganizationResponse create(OrganizationRequest request) {
 		requireNameAvailable(request.name());
-		return OrganizationResponse.from(organizationDao.save(new Organization(request.name())));
+		return OrganizationMapper.toResponse(organizationDao.save(new Organization(request.name())));
 	}
 
 	public OrganizationResponse findById(UUID id) {
-		return OrganizationResponse.from(organizationDao.getById(id));
+		return OrganizationMapper.toResponse(organizationDao.getById(id));
 	}
 
 	public List<OrganizationResponse> findAll() {
-		return organizationDao.findAll().stream().map(OrganizationResponse::from).toList();
+		return organizationDao.findAll().stream().map(OrganizationMapper::toResponse).toList();
 	}
 
 	@Transactional
@@ -40,7 +42,7 @@ public class OrganizationService {
 			requireNameAvailable(request.name());
 			organization.setName(request.name());
 		}
-		return OrganizationResponse.from(organization);
+		return OrganizationMapper.toResponse(organization);
 	}
 
 	private void requireNameAvailable(String name) {

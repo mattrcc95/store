@@ -4,6 +4,7 @@ import java.util.Objects;
 
 import org.springframework.stereotype.Component;
 
+import com.example.store.api.user.Role;
 import com.example.store.identity.auth.AuthenticatedUser;
 
 // Per-target access rules. Role-level gates (e.g. REGULARs can't list users at all) live in SecurityConfig;

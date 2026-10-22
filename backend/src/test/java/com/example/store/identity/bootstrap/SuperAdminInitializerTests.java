@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.example.store.IntegrationTestSupport;
+import com.example.store.api.user.Role;
 import com.example.store.identity.user.PasswordHasher;
-import com.example.store.identity.user.Role;
 import com.example.store.identity.user.User;
 import com.example.store.identity.user.UserDao;
 

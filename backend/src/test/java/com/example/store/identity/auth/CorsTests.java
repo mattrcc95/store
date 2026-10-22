@@ -19,9 +19,9 @@ class CorsTests extends IntegrationTestSupport {
 	@Test
 	void preflightFromAllowedOriginIsAnsweredWithoutToken() throws Exception {
 		mockMvc.perform(options("/users/me")
-				.header(HttpHeaders.ORIGIN, ALLOWED)
-				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PATCH")
-				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization, content-type"))
+						.header(HttpHeaders.ORIGIN, ALLOWED)
+						.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PATCH")
+						.header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "authorization, content-type"))
 				.andExpect(status().isOk())
 				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ALLOWED))
 				.andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, containsString("PATCH")))
@@ -40,8 +40,8 @@ class CorsTests extends IntegrationTestSupport {
 	@Test
 	void otherOriginsAreRejected() throws Exception {
 		mockMvc.perform(options("/users/me")
-				.header(HttpHeaders.ORIGIN, "https://evil.example.com")
-				.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+						.header(HttpHeaders.ORIGIN, "https://evil.example.com")
+						.header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
 				.andExpect(status().isForbidden())
 				.andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
 		perform(superAdmin(), get("/users/me").header(HttpHeaders.ORIGIN, "https://evil.example.com"))

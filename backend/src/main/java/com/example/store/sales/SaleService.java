@@ -11,10 +11,15 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.store.api.sale.SaleChunkResponse;
+import com.example.store.api.sale.SaleCreateRequest;
+import com.example.store.api.sale.SaleLineRequest;
+import com.example.store.api.sale.SaleResponse;
+import com.example.store.api.sale.SaleSummaryResponse;
+import com.example.store.api.user.Role;
 import com.example.store.common.ApiException;
 import com.example.store.identity.auth.AuthenticatedUser;
 import com.example.store.identity.organization.OrganizationDao;
-import com.example.store.identity.user.Role;
 
 // ADMINs and REGULARs sell for and see the sales of their own organization; the SUPER_ADMIN sees those of any
 // organization but can't sell (SecurityConfig).
@@ -57,14 +62,14 @@ public class SaleService {
 			}
 			sale.addLine(new Line(i + 1, article, lineRequest.quantity()));
 		}
-		return SaleResponse.from(saleDao.save(sale));
+		return SalesMapper.toResponse(saleDao.save(sale));
 	}
 
 	public SaleResponse findById(AuthenticatedUser actor, UUID id) {
 		Sale sale = actor.role() == Role.SUPER_ADMIN
 				? saleDao.getWithLinesById(id)
 				: saleDao.getWithLinesByIdAndOrganizationId(id, actor.organizationId());
-		return SaleResponse.from(sale);
+		return SalesMapper.toResponse(sale);
 	}
 
 	// One chunk of the organization's sales, newest first, as summaries: the first one without a cursor, then
@@ -90,7 +95,7 @@ public class SaleService {
 		List<Sale> sales = saleDao.findChunk(scope, cursor, CHUNK_SIZE + 1);
 		boolean hasNext = sales.size() > CHUNK_SIZE;
 		List<Sale> chunk = sales.subList(0, Math.min(sales.size(), CHUNK_SIZE));
-		List<SaleSummaryResponse> items = chunk.stream().map(SaleSummaryResponse::from).toList();
+		List<SaleSummaryResponse> items = chunk.stream().map(SalesMapper::toSummary).toList();
 		String nextCursor = hasNext ? SaleCursor.after(chunk.get(chunk.size() - 1)).encode() : null;
 		return new SaleChunkResponse(items, nextCursor);
 	}

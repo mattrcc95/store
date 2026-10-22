@@ -5,6 +5,9 @@ import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.store.api.article.ArticleChunkResponse;
+import com.example.store.api.article.ArticleResponse;
+
 // The catalog is global: every ADMIN and REGULAR sees all articles, whatever their organization.
 @Service
 @Transactional(readOnly = true)
@@ -27,7 +30,7 @@ public class ArticleService {
 				? articleDao.findChunk(after, CHUNK_SIZE + 1)
 				: articleDao.searchChunk(term, after, CHUNK_SIZE + 1);
 		boolean hasNext = articles.size() > CHUNK_SIZE;
-		List<ArticleResponse> items = articles.stream().limit(CHUNK_SIZE).map(ArticleResponse::from).toList();
+		List<ArticleResponse> items = articles.stream().limit(CHUNK_SIZE).map(SalesMapper::toResponse).toList();
 		String nextCursor = hasNext ? items.get(items.size() - 1).code() : null;
 		Long total = after != null ? null : term == null ? articleDao.count() : articleDao.countMatching(term);
 		return new ArticleChunkResponse(items, nextCursor, total);

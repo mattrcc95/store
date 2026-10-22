@@ -7,6 +7,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.example.store.api.user.Role;
 import com.example.store.identity.auth.AuthenticatedUser;
 import com.example.store.identity.organization.Organization;
 
@@ -36,7 +37,7 @@ class UserAccessPolicyTests {
 	void superAdminSeesEverybodyAndDeletesEverybodyButHimself() {
 		AuthenticatedUser actor = AuthenticatedUser.from(superAdmin);
 
-		for (User target : new User[] { admin1, regular1, admin2, regular2 }) {
+		for (User target : new User[]{ admin1, regular1, admin2, regular2 }) {
 			assertThat(policy.canView(actor, target)).isTrue();
 			assertThat(policy.canDelete(actor, target)).isTrue();
 		}
@@ -50,7 +51,7 @@ class UserAccessPolicyTests {
 
 		assertThat(policy.canView(actor, regular1)).isTrue();
 		assertThat(policy.canDelete(actor, regular1)).isTrue();
-		for (User target : new User[] { superAdmin, admin1, otherAdmin1, admin2, regular2 }) {
+		for (User target : new User[]{ superAdmin, admin1, otherAdmin1, admin2, regular2 }) {
 			assertThat(policy.canView(actor, target)).isFalse();
 			assertThat(policy.canDelete(actor, target)).isFalse();
 		}
@@ -60,7 +61,7 @@ class UserAccessPolicyTests {
 	void regularSeesAndDeletesNobody() {
 		AuthenticatedUser actor = AuthenticatedUser.from(regular1);
 
-		for (User target : new User[] { superAdmin, admin1, regular1, otherRegular1, regular2 }) {
+		for (User target : new User[]{ superAdmin, admin1, regular1, otherRegular1, regular2 }) {
 			assertThat(policy.canView(actor, target)).isFalse();
 			assertThat(policy.canDelete(actor, target)).isFalse();
 		}

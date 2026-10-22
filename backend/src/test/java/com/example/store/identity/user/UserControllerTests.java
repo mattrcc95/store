@@ -20,6 +20,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.example.store.IntegrationTestSupport;
+import com.example.store.api.user.Role;
 import com.example.store.identity.organization.Organization;
 
 class UserControllerTests extends IntegrationTestSupport {

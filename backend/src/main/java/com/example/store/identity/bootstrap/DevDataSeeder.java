@@ -13,10 +13,10 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.store.api.user.Role;
 import com.example.store.identity.organization.Organization;
 import com.example.store.identity.organization.OrganizationDao;
 import com.example.store.identity.user.PasswordHasher;
-import com.example.store.identity.user.Role;
 import com.example.store.identity.user.User;
 import com.example.store.identity.user.UserDao;
 
@@ -46,8 +46,12 @@ public class DevDataSeeder implements ApplicationRunner {
 
 	private final String password;
 
-	public DevDataSeeder(OrganizationDao organizationDao, UserDao userDao, PasswordHasher passwordHasher,
-			@Value("${store.dev-seed.password:}") String password) {
+	public DevDataSeeder(
+			OrganizationDao organizationDao,
+			UserDao userDao,
+			PasswordHasher passwordHasher,
+			@Value("${store.dev-seed.password:}") String password
+	) {
 		this.organizationDao = organizationDao;
 		this.userDao = userDao;
 		this.passwordHasher = passwordHasher;

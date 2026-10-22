@@ -105,7 +105,7 @@ class OrganizationControllerTests extends IntegrationTestSupport {
 		User admin = admin(org1, "admin1");
 		User regular = regular(org1, "regular1");
 
-		for (User user : new User[] { admin, regular }) {
+		for (User user : new User[]{ admin, regular }) {
 			perform(user, get("/organizations")).andExpect(status().isForbidden());
 			perform(user, get("/organizations/{id}", org1.getId())).andExpect(status().isForbidden());
 			perform(user, post("/organizations"), "{\"name\":\"x\"}").andExpect(status().isForbidden());

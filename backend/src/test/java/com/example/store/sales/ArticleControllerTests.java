@@ -79,7 +79,7 @@ class ArticleControllerTests extends IntegrationTestSupport {
 		Organization a = organization("org_a");
 		Organization b = organization("org_b");
 
-		for (User user : new User[] { admin(a, "admin.a"), regular(a, "regular.a"), admin(b, "admin.b") }) {
+		for (User user : new User[]{ admin(a, "admin.a"), regular(a, "regular.a"), admin(b, "admin.b") }) {
 			perform(user, get("/articles"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.total").value(3));

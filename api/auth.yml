@@ -1,0 +1,92 @@
+openapi: 3.1.0
+info:
+  title: Store API — authentication
+  version: 1.0.0
+  description: |
+    Stateless JWT login. There is no logout or refresh endpoint: a token expires after 1 hour, and changing
+    the password (`PATCH /users/me`) revokes every token of that user at once.
+
+    Java DTOs: `com.example.store.api.auth`.
+servers:
+  - url: http://localhost:8080
+    description: Local backend
+tags:
+  - name: auth
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Log in and get an access token
+      description: |
+        Usernames are case-insensitive. An unknown user and a wrong password give the same 401 (and take the
+        same time), so the response doesn't reveal which usernames exist. The password policy (8+ characters)
+        isn't applied here: a password that's too short or too long simply doesn't match.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: john.doe
+              password: s3cret-pass
+      responses:
+        '200':
+          description: Logged in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOi...
+                tokenType: Bearer
+                expiresIn: 3600
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          description: Invalid username or password.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Unauthorized
+                status: 401
+                detail: Invalid username or password
+                instance: /auth/login
+
+components:
+  schemas:
+    LoginRequest:
+      type: object
+      description: Java `LoginRequest`.
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+
+    TokenResponse:
+      type: object
+      description: Java `TokenResponse`. Shaped like an OAuth2 token response.
+      required: [accessToken, tokenType, expiresIn]
+      properties:
+        accessToken:
+          type: string
+          description: |
+            HS256-signed JWT. Claims: `sub` (user id), `username`, `role`, `organizationId` (absent for the
+            SUPER_ADMIN), `ver` (token version), `iss` = `store`, `iat`, `exp`.
+        tokenType:
+          type: string
+          const: Bearer
+        expiresIn:
+          type: integer
+          format: int64
+          description: Lifetime in seconds.
+          example: 3600

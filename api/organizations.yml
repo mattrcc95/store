@@ -1,0 +1,168 @@
+openapi: 3.1.0
+info:
+  title: Store API — organizations
+  version: 1.0.0
+  description: |
+    Organizations group ADMIN and REGULAR users and own sales. Every endpoint here is for the **SUPER_ADMIN**
+    only (ADMIN and REGULAR get 403).
+
+    There is no delete endpoint on purpose (`DELETE /organizations/{id}` → 405): an organization is removed
+    only manually in the database (`identity.purge_organization`).
+
+    Java DTOs: `com.example.store.api.organization`.
+servers:
+  - url: http://localhost:8080
+    description: Local backend
+security:
+  - bearerAuth: []
+tags:
+  - name: organizations
+paths:
+  /organizations:
+    post:
+      tags: [organizations]
+      operationId: createOrganization
+      summary: Create an organization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationRequest'
+            example:
+              name: organization_6
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location:
+              description: '`/organizations/{id}` of the new organization.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationResponse'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '409':
+          description: "The name is already taken (`Organization name '<name>' is already taken`)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+
+    get:
+      tags: [organizations]
+      operationId: listOrganizations
+      summary: List all organizations
+      description: Not paginated.
+      responses:
+        '200':
+          description: Every organization.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrganizationResponse'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+
+  /organizations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [organizations]
+      operationId: getOrganization
+      summary: Get one organization
+      responses:
+        '200':
+          description: The organization.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationResponse'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+
+    patch:
+      tags: [organizations]
+      operationId: renameOrganization
+      summary: Rename an organization
+      description: Sending the current name is a no-op (200, no conflict).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationRequest'
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationResponse'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+        '409':
+          description: The new name is already taken by another organization.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './common.yml#/components/securitySchemes/bearerAuth'
+  schemas:
+    OrganizationRequest:
+      type: object
+      description: Java `OrganizationRequest`. Payload of both create and rename.
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Unique, not blank (`it must not be blank`), at most 100 characters.
+
+    OrganizationResponse:
+      type: object
+      description: Java `OrganizationResponse`.
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+      example:
+        id: 3f2a1b4c-5d6e-4f70-8192-a3b4c5d6e7f8
+        name: organization_1

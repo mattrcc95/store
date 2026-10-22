@@ -143,7 +143,7 @@ class SaleControllerTests extends IntegrationTestSupport {
 
 	@Test
 	void listsSummariesOfTheOwnOrganizationsSalesNewestFirst() throws Exception {
-		for (User user : new User[] { adminA, regularA }) {
+		for (User user : new User[]{ adminA, regularA }) {
 			perform(user, get("/sales"))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.items.length()").value(2))
@@ -212,7 +212,7 @@ class SaleControllerTests extends IntegrationTestSupport {
 
 	@Test
 	void malformedCursorIs400() throws Exception {
-		for (String cursor : new String[] { "not-a-cursor", "", "bm90fGF8Y3Vyc29y" }) {
+		for (String cursor : new String[]{ "not-a-cursor", "", "bm90fGF8Y3Vyc29y" }) {
 			perform(regularA, get("/sales").param("after", cursor))
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.errors.after").exists());
@@ -221,7 +221,7 @@ class SaleControllerTests extends IntegrationTestSupport {
 
 	@Test
 	void adminAndRegularMustNotPassAnOrganization() throws Exception {
-		for (String organizationId : new String[] { ORG_A, ORG_B }) {
+		for (String organizationId : new String[]{ ORG_A, ORG_B }) {
 			perform(regularA, get("/sales").param("organizationId", organizationId))
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.errors.organizationId").exists());
@@ -260,7 +260,7 @@ class SaleControllerTests extends IntegrationTestSupport {
 
 	@Test
 	void salesCannotBeDeletedThroughTheApi() throws Exception {
-		for (User user : new User[] { superAdmin(), adminA, regularA }) {
+		for (User user : new User[]{ superAdmin(), adminA, regularA }) {
 			perform(user, delete("/sales/" + SALE_A1)).andExpect(status().isMethodNotAllowed());
 		}
 

@@ -1,0 +1,118 @@
+openapi: 3.1.0
+info:
+  title: Store API — articles
+  version: 1.0.0
+  description: |
+    The catalog. Articles are global (no organization) and read-only through the API. For **ADMIN and REGULAR**
+    only (the SUPER_ADMIN gets 403: he has no organization to sell for).
+
+    Java DTOs: `com.example.store.api.article`.
+servers:
+  - url: http://localhost:8080
+    description: Local backend
+security:
+  - bearerAuth: []
+tags:
+  - name: articles
+paths:
+  /articles:
+    get:
+      tags: [articles]
+      operationId: listArticles
+      summary: One chunk of the catalog, ordered by code (infinite scroll)
+      description: |
+        Keyset pagination in fixed chunks of 20, ordered by `code`:
+        1. `GET /articles` → first chunk + `total`.
+        2. `GET /articles?after=<nextCursor>` → next chunk (no `total`), until `nextCursor` is `null`.
+
+        With `q`, only articles whose description **or** code contains `q` (case-insensitive, plain substring,
+        trimmed; blank = no filter) are returned, and `total` counts the matches. Keep the same `q` on every
+        chunk of one list.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Search term (substring of description or code, any case).
+          schema:
+            type: string
+          example: pink
+        - name: after
+          in: query
+          required: false
+          description: The `nextCursor` of the previous chunk (an article code). Absent for the first chunk.
+          schema:
+            type: string
+          example: ART-0020
+      responses:
+        '200':
+          description: The chunk.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleChunkResponse'
+              examples:
+                firstChunk:
+                  summary: First chunk (with total)
+                  value:
+                    items:
+                      - id: 1b2c3d4e-5f60-4718-293a-4b5c6d7e8f90
+                        code: ART-0001
+                        description: Pen black
+                        price: 1.20
+                    nextCursor: ART-0020
+                    total: 200
+                lastChunk:
+                  summary: Last chunk (no total, no cursor)
+                  value:
+                    items:
+                      - id: 2c3d4e5f-6071-4829-3a4b-5c6d7e8f9001
+                        code: ART-0200
+                        description: Notebook white
+                        price: 3.90
+                    nextCursor: null
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './common.yml#/components/securitySchemes/bearerAuth'
+  schemas:
+    ArticleResponse:
+      type: object
+      description: Java `ArticleResponse`.
+      required: [id, code, description, price]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: Unique.
+        description:
+          type: string
+        price:
+          type: number
+          description: Current sale price in euros (2 decimals).
+
+    ArticleChunkResponse:
+      type: object
+      description: Java `ArticleChunkResponse`.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ArticleResponse'
+        nextCursor:
+          type: [string, 'null']
+          description: Pass as `?after=` for the next chunk; `null` on the last chunk.
+        total:
+          type: integer
+          format: int64
+          description: |
+            All articles (or all matches of `q`). Only on the first chunk (request without `after`); the field is
+            absent on the following ones.
