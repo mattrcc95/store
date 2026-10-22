@@ -89,6 +89,7 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 
 - **Session:**
   - The access token lives in `sessionStorage`: it survives page reloads, not closing the tab.
+  - The token holds only the user id and its validity, no role or profile. Right after login the app asks `GET /users/me` for the role, to refuse the wrong app, before the session starts.
   - The app logs out by itself when the token expires (1 hour). The header shows when that happens.
   - When the backend rejects the token (401: expired, password changed, user or organization deleted), the app goes back to login with an explanation.
 - **Changing your password logs you out:** the backend revokes all your tokens.

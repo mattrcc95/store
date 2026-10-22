@@ -2,7 +2,7 @@ import { act } from 'preact/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import {
-	click, fakeBackend, fakeIntersectionObserver, fill, formWithTitle, goTo, loginResponse, mount, problem, sentBodies,
+	click, fakeBackend, fakeIntersectionObserver, fill, formWithTitle, goTo, loginRoutes, mount, problem, sentBodies,
 	settle, submit, texts,
 } from '../../test/helpers.js';
 import { App, SEARCH_DELAY_MS } from './App.jsx';
@@ -13,8 +13,7 @@ const JAMES = { id: 'u2', name: 'James', surname: 'Carter', username: 'james.car
 
 async function logIn(root, user, routes = {}) {
 	const fetchMock = fakeBackend({
-		'POST /auth/login': loginResponse({ sub: user.id, username: user.username, role: user.role }),
-		'GET /users/me': { body: user },
+		...loginRoutes(user),
 		...routes,
 	});
 	await fill(root.querySelector('form'), { username: user.username, password: 'store-dev-password' });
@@ -87,7 +86,7 @@ describe('Store client', () => {
 
 	it('refuses the SUPER_ADMIN', async () => {
 		const root = mount(<App />);
-		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'SUPER_ADMIN' }) });
+		fakeBackend(loginRoutes({ id: 'sa', role: 'SUPER_ADMIN' }));
 
 		await fill(root.querySelector('form'), { username: 'super.admin', password: 'super-secret-1' });
 		await submit(root.querySelector('form'));

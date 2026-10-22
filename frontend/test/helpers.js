@@ -4,11 +4,12 @@ import { vi } from 'vitest';
 
 // ---- backend ----
 
-// An access token with the given claims, shaped like the backend's (the apps only decode it, never verify it).
+// An access token shaped like the backend's: only sub, ver and the standard claims, never a role (the apps only
+// decode it for the expiry, never verify it).
 export function fakeJwt(claims) {
 	const encode = (object) => btoa(JSON.stringify(object)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 	const exp = Math.floor(Date.now() / 1000) + 3600;
-	return `${encode({ alg: 'HS256' })}.${encode({ iss: 'store', exp, ...claims })}.signature`;
+	return `${encode({ alg: 'HS256' })}.${encode({ iss: 'store', ver: 0, exp, ...claims })}.signature`;
 }
 
 // Replaces fetch with a fake backend: routes map "METHOD /path" to { status, body } or to a function
@@ -35,6 +36,13 @@ export const sentBodies = (fetchMock, method, path) => fetchMock.mock.calls
 	.map(([, init]) => (init.body ? JSON.parse(init.body) : null));
 
 export const loginResponse = (claims) => ({ body: { accessToken: fakeJwt(claims), tokenType: 'Bearer', expiresIn: 3600 } });
+
+// The two requests of a login: the token, then GET /users/me, where the apps read the role. claims: extra token
+// claims (e.g. exp).
+export const loginRoutes = (me, claims = {}) => ({
+	'POST /auth/login': loginResponse({ sub: me.id, ...claims }),
+	'GET /users/me': { body: me },
+});
 
 export const problem = (status, detail, errors) => ({ status, body: { status, detail, ...(errors && { errors }) } });
 

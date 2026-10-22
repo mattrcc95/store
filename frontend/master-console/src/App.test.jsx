@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-	click, fakeBackend, fill, formWithTitle, goTo, loginResponse, mount, sentBodies, settle, submit, texts,
+	click, fakeBackend, fill, formWithTitle, goTo, loginRoutes, mount, sentBodies, settle, submit, texts,
 } from '../../test/helpers.js';
 import { App } from './App.jsx';
 
@@ -14,8 +14,7 @@ const CLEO = { id: 'u3', name: 'Cleo', surname: 'Three', username: 'cleo.three',
 
 async function logInAsSuperAdmin(root, routes = {}) {
 	const fetchMock = fakeBackend({
-		'POST /auth/login': loginResponse({ sub: ME.id, username: ME.username, role: 'SUPER_ADMIN' }),
-		'GET /users/me': { body: ME },
+		...loginRoutes(ME),
 		'GET /organizations': { body: [ORG1, ORG2] },
 		'GET /users': { body: [ME, ADA, BEN, CLEO] },
 		...routes,
@@ -29,7 +28,7 @@ async function logInAsSuperAdmin(root, routes = {}) {
 describe('Master console', () => {
 	it('refuses ADMIN and REGULAR users', async () => {
 		const root = mount(<App />);
-		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'ADMIN' }) });
+		fakeBackend(loginRoutes(ADA));
 
 		await fill(root.querySelector('form'), { username: 'ada.one', password: 'store-dev-password' });
 		await submit(root.querySelector('form'));

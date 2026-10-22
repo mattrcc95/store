@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { fakeBackend, loginResponse, problem } from '../test/helpers.js';
+import { fakeBackend, loginRoutes, problem } from '../test/helpers.js';
 import { ApiError, api, claims, isLoggedIn, login, onSessionChange, takeLogoutNotice } from './api.js';
 
 const ADMINS_ONLY = { allowedRoles: ['ADMIN'], wrongRoleMessage: 'Not for you.' };
+const OLIVIA = { id: 'u1', role: 'ADMIN' };
 
 describe('api', () => {
 	it('turns a ProblemDetail into an ApiError with its field errors', async () => {
@@ -35,14 +36,14 @@ describe('api', () => {
 
 	it('sends the token and JSON bodies once logged in', async () => {
 		const fetchMock = fakeBackend({
-			'POST /auth/login': loginResponse({ role: 'ADMIN' }),
+			...loginRoutes(OLIVIA),
 			'PATCH /users/me': { body: {} },
 		});
 		await login('olivia', 'secret-password', ADMINS_ONLY);
 
 		await api('/users/me', { method: 'PATCH', body: { name: 'Liv' } });
 
-		const [url, init] = fetchMock.mock.calls[1];
+		const [url, init] = fetchMock.mock.calls[2]; // after POST /auth/login and GET /users/me
 		expect(url).toBe('http://localhost:8080/users/me');
 		expect(init.headers.Authorization).toMatch(/^Bearer .+\..+\..+$/);
 		expect(init.headers['Content-Type']).toBe('application/json');
@@ -52,17 +53,28 @@ describe('api', () => {
 
 describe('login', () => {
 	it('keeps the token of a role the app is meant for', async () => {
-		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'ADMIN', username: 'olivia' }) });
+		fakeBackend(loginRoutes(OLIVIA));
 
 		await login('olivia', 'secret-password', ADMINS_ONLY);
 
 		expect(isLoggedIn()).toBe(true);
-		expect(claims().username).toBe('olivia');
+		expect(claims().sub).toBe('u1');
 		expect(sessionStorage.getItem('store.token')).not.toBeNull();
 	});
 
+	// The token carries no role: login asks for it with the new token, before keeping anything.
+	it('reads the role from GET /users/me, sent with the new token', async () => {
+		const fetchMock = fakeBackend(loginRoutes(OLIVIA));
+
+		await login('olivia', 'secret-password', ADMINS_ONLY);
+
+		const [url, init] = fetchMock.mock.calls[1];
+		expect(url).toBe('http://localhost:8080/users/me');
+		expect(init.headers.Authorization).toBe(`Bearer ${sessionStorage.getItem('store.token')}`);
+	});
+
 	it('refuses other roles, keeping nothing', async () => {
-		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'REGULAR' }) });
+		fakeBackend(loginRoutes({ id: 'u2', role: 'REGULAR' }));
 
 		const error = await login('james', 'secret-password', ADMINS_ONLY).catch((e) => e);
 
@@ -85,14 +97,14 @@ describe('login', () => {
 describe('end of session', () => {
 	it('logs out, with an explanation, when the backend rejects the token', async () => {
 		fakeBackend({
-			'POST /auth/login': loginResponse({ role: 'ADMIN' }),
-			'GET /users/me': problem(401, 'Invalid or expired access token'),
+			...loginRoutes(OLIVIA),
+			'GET /organizations': problem(401, 'Invalid or expired access token'),
 		});
 		await login('olivia', 'secret-password', ADMINS_ONLY);
 		const listener = vi.fn();
 		onSessionChange(listener);
 
-		await api('/users/me').catch(() => {});
+		await api('/organizations').catch(() => {});
 
 		expect(isLoggedIn()).toBe(false);
 		expect(listener).toHaveBeenCalled();
@@ -102,7 +114,7 @@ describe('end of session', () => {
 
 	it('logs out by itself when the token expires', async () => {
 		vi.useFakeTimers();
-		fakeBackend({ 'POST /auth/login': loginResponse({ role: 'ADMIN', exp: Math.floor(Date.now() / 1000) + 60 }) });
+		fakeBackend(loginRoutes(OLIVIA, { exp: Math.floor(Date.now() / 1000) + 60 }));
 		await login('olivia', 'secret-password', ADMINS_ONLY);
 
 		vi.advanceTimersByTime(59_000);
