@@ -3,7 +3,8 @@ info:
   title: Store API — authentication
   version: 1.0.0
   description: |
-    Stateless JWT login. There is no logout or refresh endpoint: a token expires after 1 hour, and changing
+    Stateless JWT login, rate-limited (429), and password reset through a one-time link. There is no logout or
+    refresh endpoint: a token expires after 1 hour, and changing
     the password (`PATCH /users/me`) revokes every token of that user at once.
 
     Java DTOs: `com.example.store.api.auth`.
@@ -57,6 +58,62 @@ paths:
                 status: 401
                 detail: Invalid username or password
                 instance: /auth/login
+        '429':
+          description: |
+            Too many failed logins, refused before the password is checked: 5 failures for the same username from
+            the same IP lock that pair, 30 failures from an IP lock the IP, each for 15 minutes from the first
+            failure. A successful login clears its pair. `Retry-After` gives the seconds to wait.
+          headers:
+            Retry-After:
+              description: Seconds until the lock ends (rounded up).
+              schema:
+                type: integer
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Too Many Requests
+                status: 429
+                detail: 'Too many failed login attempts: try again in 15 minute(s)'
+                instance: /auth/login
+
+  /auth/password-reset:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      summary: Set a new password with a reset link
+      description: |
+        No login needed: the user forgot the password. The token comes from a link created with
+        `POST /users/{id}/password-reset`. The usual password policy applies; a refused password leaves the
+        link usable. On success every token of the user is revoked and the link is used up.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '204':
+          description: Password changed.
+        '400':
+          description: |
+            Validation failed: `errors.token` for an unknown, expired or already used link (same message for all
+            three), `errors.password` for a password the policy refuses.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/ValidationProblem'
+              example:
+                type: about:blank
+                title: Bad Request
+                status: 400
+                detail: Validation failed
+                instance: /auth/password-reset
+                errors:
+                  token: 'the link is invalid, expired or already used: ask for a new one'
 
 components:
   schemas:
@@ -90,3 +147,19 @@ components:
           format: int64
           description: Lifetime in seconds.
           example: 3600
+
+    PasswordResetRequest:
+      type: object
+      description: Java `PasswordResetRequest`.
+      required: [token, password]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 1
+          description: The secret from the reset link (`#/reset-password/<token>`).
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: The new password (same policy as everywhere).

@@ -228,6 +228,47 @@ paths:
               schema:
                 $ref: './common.yml#/components/schemas/Problem'
 
+  /users/{id}/password-reset:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [users]
+      operationId: createPasswordResetLink
+      summary: Create a password reset link for a user (SUPER_ADMIN, ADMIN)
+      description: |
+        For a user who forgot their password (users have no email). Same rule as deleting: SUPER_ADMIN → any
+        user but himself; ADMIN → the REGULARs of their own organization (others → 404). The response holds the
+        link's secret, shown only now: the client builds `<store client>/#/reset-password/<token>` and the caller
+        hands it over privately. Valid 3 hours, one use; a new link replaces the previous one, and any password
+        change cancels it. Only a SHA-256 of the secret is stored. The user then calls `POST /auth/password-reset`.
+      responses:
+        '200':
+          description: The new link's secret.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetLinkResponse'
+              example:
+                token: 3q2-7w9VxT0kY3pL0m8cQx5n1sZr6uAeBdFgHiJkLmN
+                expiresAt: '2026-10-22T13:00:00Z'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          description: A REGULAR, or the SUPER_ADMIN for himself (`You cannot reset your own password ...`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -314,3 +355,16 @@ components:
         organization:
           id: 3f2a1b4c-5d6e-4f70-8192-a3b4c5d6e7f8
           name: organization_1
+
+    PasswordResetLinkResponse:
+      type: object
+      description: Java `PasswordResetLinkResponse`. Shown once; never retrievable again.
+      required: [token, expiresAt]
+      properties:
+        token:
+          type: string
+          description: The link's secret (256 random bits, base64url). Put in the link's `#` part, never sent to servers.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Now + 3 hours.

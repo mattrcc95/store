@@ -198,10 +198,29 @@ describe('UserPage', () => {
 
 	it('offers no delete button when not allowed', async () => {
 		fakeBackend({ 'GET /users/u2': { body: ADMIN } });
-		const root = mount(<UserPage id="u2" back={{ href: '#/users', label: 'Users' }} canDelete={() => false} />);
+		const root = mount(<UserPage id="u2" back={{ href: '#/users', label: 'Users' }} canDelete={() => false}
+			resetLinkBase="https://client.example" />);
 		await settle();
 
 		expect(texts(root, '.details dd')).toContain('ada.one');
 		expect(root.querySelector('button.danger')).toBeNull();
+		expect(root.textContent).not.toContain('Forgotten password');
+	});
+
+	// The secret comes only in the response: the link is built from it and shown once.
+	it('creates a password reset link pointing to the store client', async () => {
+		const fetchMock = fakeBackend({
+			'GET /users/u2': { body: ADMIN },
+			'POST /users/u2/password-reset': { body: { token: 'the-secret', expiresAt: '2026-10-22T13:00:00Z' } },
+		});
+		const root = mount(<UserPage id="u2" back={{ href: '#/users', label: 'Users' }} canDelete={() => true}
+			resetLinkBase="https://client.example/" />);
+		await settle();
+
+		await click([...root.querySelectorAll('button')].find((b) => b.textContent === 'Create password reset link'));
+
+		expect(root.querySelector('input[readonly]').value).toBe('https://client.example/#/reset-password/the-secret');
+		expect(root.textContent).toContain('for one use');
+		expect(sentBodies(fetchMock, 'POST', '/users/u2/password-reset')).toEqual([null]);
 	});
 });

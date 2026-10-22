@@ -231,3 +231,49 @@ describe('Store client', () => {
 		});
 	});
 });
+
+// Opened from a reset link, without being logged in.
+describe('Password reset page', () => {
+	const form = (root) => root.querySelector('form');
+
+	it('sets the new password with the link token', async () => {
+		const fetchMock = fakeBackend({ 'POST /auth/password-reset': { status: 204 } });
+		await goTo('#/reset-password/the-secret');
+		const root = mount(<App />);
+
+		await fill(form(root), { password: 'new-password-1', confirm: 'new-password-1' });
+		await submit(form(root));
+
+		expect(sentBodies(fetchMock, 'POST', '/auth/password-reset'))
+			.toEqual([{ token: 'the-secret', password: 'new-password-1' }]);
+		expect(texts(root, '.banner.success')).toEqual(['Password changed. Your previous sessions were closed.']);
+		expect(root.querySelector('a[href="#/"]')).not.toBeNull();
+	});
+
+	it('asks for the same password twice, without calling the backend', async () => {
+		const fetchMock = fakeBackend({});
+		await goTo('#/reset-password/the-secret');
+		const root = mount(<App />);
+
+		await fill(form(root), { password: 'new-password-1', confirm: 'new-password-2' });
+		await submit(form(root));
+
+		expect(texts(root, '.field-error')).toEqual(['the passwords do not match']);
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('explains an invalid, expired or used link', async () => {
+		fakeBackend({
+			'POST /auth/password-reset': problem(400, 'Validation failed',
+				{ token: 'the link is invalid, expired or already used: ask for a new one' }),
+		});
+		await goTo('#/reset-password/old-secret');
+		const root = mount(<App />);
+
+		await fill(form(root), { password: 'new-password-1', confirm: 'new-password-1' });
+		await submit(form(root));
+
+		expect(texts(root, '.banner.error'))
+			.toEqual(['The link is invalid, expired or already used: ask for a new one.']);
+	});
+});

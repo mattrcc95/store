@@ -280,7 +280,9 @@ export function UserTable({ users, showOrganization = false, empty = 'No users.'
 }
 
 // One user, with a delete button when canDelete(user). After a delete it goes back to `back`.
-export function UserPage({ id, back, canDelete, showId = true }) {
+// resetLinkBase: the store client's address. Whoever may delete a user may also create their password reset
+// link (the backend applies the same rule), which points there.
+export function UserPage({ id, back, canDelete, showId = true, resetLinkBase }) {
 	const result = useLoad(() => api(`/users/${id}`), [id]);
 	const { error, busy, run } = useSubmit();
 	const remove = (user) => {
@@ -300,6 +302,7 @@ export function UserPage({ id, back, canDelete, showId = true }) {
 							? <LastAdminBanner user={user} />
 							: <ErrorBanner error={error} />}
 						{canDelete(user) && <button class="danger" disabled={busy} onClick={() => remove(user)}>Delete user</button>}
+						{canDelete(user) && resetLinkBase && <PasswordResetLinkCard user={user} base={resetLinkBase} />}
 					</>
 				)}
 			</Loaded>
@@ -315,6 +318,84 @@ function LastAdminBanner({ user }) {
 			keeps at least one. To delete this user, first add another ADMIN on{' '}
 			<a href={`#/organizations/${user.organization.id}`}>the organization page</a>.
 		</div>
+	);
+}
+
+// For a user who forgot their password: creates a one-time link (valid 3 hours) to hand over privately. The
+// secret is shown only now; a new link replaces the previous one.
+function PasswordResetLinkCard({ user, base }) {
+	const [link, setLink] = useState(null);
+	const { error, busy, run } = useSubmit();
+	const create = () => run(async () => {
+		const { token, expiresAt } = await api(`/users/${user.id}/password-reset`, { method: 'POST' });
+		setLink({ url: `${base.replace(/\/+$/, '')}/#/reset-password/${token}`, expiresAt: new Date(expiresAt) });
+	});
+	return (
+		<div class="card">
+			<h2>Forgotten password</h2>
+			<p class="muted">
+				Create a one-time link for {user.username} to set a new password. You never see their password.
+			</p>
+			<ErrorBanner error={error} />
+			{link && (
+				<>
+					<Field label="Reset link" readOnly value={link.url} onFocus={(e) => e.currentTarget.select()}
+						hint={`Valid until ${link.expiresAt.toLocaleString()}, for one use. Anyone with this link can set the `
+							+ 'password: hand it over privately.'} />
+					<button type="button" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy link</button>{' '}
+				</>
+			)}
+			<button type="button" class={link ? 'secondary' : ''} disabled={busy} onClick={create}>
+				{link ? 'Create a new link (cancels this one)' : 'Create password reset link'}
+			</button>
+		</div>
+	);
+}
+
+// Opened from a reset link (#/reset-password/<token>), logged in or not: sets a new password. Afterwards every
+// session of that user is closed and the link is used up.
+export function ResetPasswordPage({ appName, token }) {
+	const [values, field] = useFields({ password: '', confirm: '' });
+	const { error, busy, run, setError } = useSubmit();
+	const [done, setDone] = useState(false);
+	const submit = (e) => {
+		e.preventDefault();
+		if (values.password !== values.confirm) {
+			setError(new ApiError(400, { detail: 'Validation failed', errors: { confirm: 'the passwords do not match' } }));
+			return;
+		}
+		run(async () => {
+			await api('/auth/password-reset', { method: 'POST', body: { token, password: values.password } });
+			setDone(true);
+		});
+	};
+	const linkProblem = error?.fieldErrors.token;
+	return (
+		<main class="login">
+			<form class="card" onSubmit={submit}>
+				<h1>{appName}</h1>
+				{done
+					? (
+						<>
+							<Banner kind="success">Password changed. Your previous sessions were closed.</Banner>
+							<p><a href="#/">Go to the login page</a></p>
+						</>
+					)
+					: (
+						<>
+							<p class="muted">Choose a new password.</p>
+							{linkProblem
+								? <div class="banner error" role="alert">{linkProblem[0].toUpperCase() + linkProblem.slice(1)}.</div>
+								: <ErrorBanner error={error} />}
+							<PasswordField label="New password" autoComplete="new-password" autoFocus {...field('password')}
+								error={error?.fieldErrors.password} hint="At least 8 characters." />
+							<PasswordField label="Repeat new password" autoComplete="new-password" {...field('confirm')}
+								error={error?.fieldErrors.confirm} />
+							<button disabled={busy}>Set password</button>
+						</>
+					)}
+			</form>
+		</main>
 	);
 }
 

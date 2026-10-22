@@ -36,6 +36,9 @@ function ConsoleApp() {
 	);
 }
 
+// Password reset links for ADMINs and REGULARs open in the store client (required for a build, see vite.app.js).
+const CLIENT_URL = import.meta.env.VITE_CLIENT_URL ?? 'http://localhost:5173';
+
 function ConsolePage({ route, me, onProfileSaved }) {
 	const [section, id, sub, subId] = route;
 	const notMe = (user) => user.id !== me.id;
@@ -43,11 +46,13 @@ function ConsolePage({ route, me, onProfileSaved }) {
 	if (section === 'organizations' && !sub) return <OrganizationPage id={id} />;
 	// A user opened from an organization's page: back (and after a delete) to that organization.
 	if (section === 'organizations' && sub === 'users' && subId) {
-		return <UserPage id={subId} back={{ href: `#/organizations/${id}`, label: 'Organization' }} canDelete={notMe} />;
+		return <UserPage id={subId} back={{ href: `#/organizations/${id}`, label: 'Organization' }} canDelete={notMe}
+			resetLinkBase={CLIENT_URL} />;
 	}
 	if (section === 'users' && !id) return <AllUsersPage />;
 	if (section === 'users') {
-		return <UserPage id={id} back={{ href: '#/users', label: 'All users' }} canDelete={notMe} />;
+		return <UserPage id={id} back={{ href: '#/users', label: 'All users' }} canDelete={notMe}
+			resetLinkBase={CLIENT_URL} />;
 	}
 	if (section === 'profile' && !id) return <ProfilePage me={me} usernameLocked onSaved={onProfileSaved} />;
 	return <NotFound />;

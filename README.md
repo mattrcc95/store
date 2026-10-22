@@ -70,6 +70,8 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 | Users of own organization (REGULARs only): list, details | | ✅ |
 | Add a REGULAR to own organization | | ✅ |
 | Delete a REGULAR of own organization | | ✅ |
+| Forgotten password of a REGULAR of own organization: create a one-time reset link (3 hours) to hand over | | ✅ |
+| Set a new password from a reset link (`#/reset-password/<token>`, no login needed) | ✅ | ✅ |
 | Articles: the whole catalog, loaded 20 at a time while scrolling, with the total and euro prices | ✅ | ✅ |
 | Article search: type a name or code, the list filters once typing pauses (250 ms) | ✅ | ✅ |
 | New sale: start one, add articles from a search dropdown (more matches load while scrolling inside it), choose the quantity in a modal with a live line total, edit or remove lines, then confirm closing. More than 20 pieces of an article are split over lines of at most 20. The sale in progress survives a page reload (`sessionStorage`, per user). | ✅ | ✅ |
@@ -83,6 +85,7 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
   - no delete: organizations are removed only manually in the database (see `backend/README.md`, "Purging an organization").
 - **Organization page:** its users, plus "add an ADMIN". An organization's last ADMIN can't be deleted; the console explains that another ADMIN has to be added first.
 - **All users:** every user, with a filter by organization. Details, and delete for anyone except yourself.
+- **Forgotten passwords:** on any user page except your own, "Create password reset link" gives a one-time link (valid 3 hours) that opens in the store client (`VITE_CLIENT_URL`). Hand it over privately. You never see the new password.
 - **Own profile:** name, surname and password. The username (`super.admin` locally) is fixed.
 
 ### Behaviour shared by both apps
@@ -93,6 +96,7 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
   - The app logs out by itself when the token expires (1 hour). The header shows when that happens.
   - When the backend rejects the token (401: expired, password changed, user or organization deleted), the app goes back to login with an explanation.
 - **Changing your password logs you out:** the backend revokes all your tokens.
+- **Too many failed logins** (5 for one username from one place, or 30 from one place) block further attempts for 15 minutes. The login page shows the backend's message with the wait.
 - **Errors are shown exactly as the backend sends them:** a message banner, plus per-field messages. Forms do no validation of their own, so every rule in the UI is the backend's. One exception: the new-sale quantity modal accepts only whole numbers ≥ 1, since it computes the line total and the split into lines of 20 locally.
 - **Every password field** (login, creating a user, changing your own password) has the usual **eye icon** inside it: click it to see what you typed, click again to hide it.
 - The client never displays technical user ids (not even on your own profile). It still uses them in its URLs and requests. The master console shows them.
@@ -103,7 +107,7 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 
 - Plain JavaScript and JSX, hash-based routing (`#/users/…`) and about 200 lines of CSS.
 - Each built app is around 10 KB gzipped.
-- The apps call the backend directly at `VITE_API_URL`. The dev servers default to `http://localhost:8080`. **`npm run build` fails without it**, because a build would otherwise call the visitor's own machine. Build locally with `VITE_API_URL=http://localhost:8080 npm run build`.
+- The apps call the backend directly at `VITE_API_URL`. The master console also needs `VITE_CLIENT_URL`, the store client's address, which its password reset links point to. The dev servers default to `http://localhost:8080` and `http://localhost:5173`. **`npm run build` fails without them**, because a build would otherwise point at the visitor's own machine. Build locally with `VITE_API_URL=http://localhost:8080 VITE_CLIENT_URL=http://localhost:5173 npm run build`.
 - The backend's CORS settings allow the two dev origins.
 
 ```
@@ -216,6 +220,7 @@ Publishing also sends a "release published" event, which the workflow doesn't li
 
 Either way, follow the run in the **Actions** tab; its summary lists what was deployed.
 
+- **The release changes `render.yaml`** (new env var, header, …): sync the Blueprint in Render (*Blueprints → store → Manual Sync*) **before** pushing the tag. A deploy only reads the settings Render already has. For example, a console build without `VITE_CLIENT_URL` fails on purpose, and Render then keeps the previous version.
 - **A release failed** (tests, tag check, missing secret): nothing was deployed. Fix it on `main` and tag a new version. Don't move or reuse a tag.
 - **Roll back:** in *Actions*, open the run of an earlier tag and choose *Re-run all jobs*: it deploys that tag's commit again (GitHub allows re-runs for 30 days; for an older release, revert on `main` and tag a new version). A rollback doesn't undo migrations: the older backend has to work with the newer schema, or startup fails (`ddl-auto=validate`) and Render keeps the current version.
 

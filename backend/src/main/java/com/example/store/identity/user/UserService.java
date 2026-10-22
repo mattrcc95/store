@@ -35,16 +35,20 @@ public class UserService {
 
 	private final UserAccessPolicy accessPolicy;
 
+	private final PasswordResetLinkDao resetLinkDao;
+
 	public UserService(
 			UserDao userDao,
 			OrganizationDao organizationDao,
 			PasswordHasher passwordHasher,
-			UserAccessPolicy accessPolicy
+			UserAccessPolicy accessPolicy,
+			PasswordResetLinkDao resetLinkDao
 	) {
 		this.userDao = userDao;
 		this.organizationDao = organizationDao;
 		this.passwordHasher = passwordHasher;
 		this.accessPolicy = accessPolicy;
+		this.resetLinkDao = resetLinkDao;
 	}
 
 	// SUPER_ADMIN creates an ADMIN in the requested organization; ADMIN creates a REGULAR in their own.
@@ -129,6 +133,8 @@ public class UserService {
 			}
 			if (request.password() != null) {
 				user.changePassword(passwordHasher.hash(request.password()));
+				// A password reset link handed out earlier would otherwise still undo this change.
+				resetLinkDao.deleteAllOf(user.getId());
 				changed.add("password (all sessions revoked)");
 			}
 			if (changed.isEmpty()) {

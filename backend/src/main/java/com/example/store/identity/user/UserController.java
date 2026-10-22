@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.store.api.user.PasswordResetLinkResponse;
 import com.example.store.api.user.UserCreateRequest;
 import com.example.store.api.user.UserPatchRequest;
 import com.example.store.api.user.UserResponse;
@@ -30,8 +31,11 @@ public class UserController {
 
 	private final UserService userService;
 
-	public UserController(UserService userService) {
+	private final PasswordResetService passwordResetService;
+
+	public UserController(UserService userService, PasswordResetService passwordResetService) {
 		this.userService = userService;
+		this.passwordResetService = passwordResetService;
 	}
 
 	@PostMapping
@@ -73,6 +77,16 @@ public class UserController {
 	public ResponseEntity<Void> delete(@AuthenticationPrincipal AuthenticatedUser actor, @PathVariable UUID id) {
 		userService.delete(actor, id);
 		return ResponseEntity.noContent().build();
+	}
+
+	// A one-time link for a user who forgot their password (see PasswordResetService). The response holds its
+	// secret, shown only this once.
+	@PostMapping("/{id}/password-reset")
+	public PasswordResetLinkResponse createPasswordResetLink(
+			@AuthenticationPrincipal AuthenticatedUser actor,
+			@PathVariable UUID id
+	) {
+		return passwordResetService.createLink(actor, id);
 	}
 
 }

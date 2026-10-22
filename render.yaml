@@ -88,4 +88,7 @@ services:
         value: "24"
       - key: VITE_API_URL
         value: https://store-api-78cb43.onrender.com
+      # Password reset links created in the console open in the store client.
+      - key: VITE_CLIENT_URL
+        value: https://store-client-78cb43.onrender.com
     headers: *securityHeaders
