@@ -49,16 +49,19 @@ public class SaleService {
 	}
 
 	// Closes a sale: the caller's organization, the caller as seller, now as time; each line gets the article's
-	// current price, the header the summed total and the line count.
+	// current price, the header the summed total and the line count. The sold pieces leave the articles' stock;
+	// a sale that needs more than the stock is refused as a whole.
 	@Transactional
 	public SaleResponse create(AuthenticatedUser actor, SaleCreateRequest request) {
 		List<SaleLineRequest> lineRequests = request.lines();
 		log.info("Sale closing started: by {}, organization {}, {} lines", actor.id(), actor.organizationId(),
 				lineRequests.size());
 		try {
-			// All the articles in one query.
+			// All the articles in one query, locked until the sale is saved: concurrent sales of the same article
+			// take turns on its stock. Another organization's articles are unknown here.
 			Map<UUID, Article> articles = articleDao
-					.findAllById(lineRequests.stream().map(SaleLineRequest::articleId).distinct().toList())
+					.findVisibleForUpdate(lineRequests.stream().map(SaleLineRequest::articleId).distinct().toList(),
+							actor.organizationId())
 					.stream()
 					.collect(Collectors.toMap(Article::getId, Function.identity()));
 			// Truncated to the column precision (timestamp(6)), so the response shows what is stored.
@@ -70,6 +73,13 @@ public class SaleService {
 				if (article == null) {
 					throw ApiException.invalidField("lines[" + i + "].articleId", "no article has this id");
 				}
+				// Lines are taken out of the stock one by one, so the line that goes over it (an article may be
+				// on several lines) gets the error, which names what was left for it.
+				if (!article.hasInStock(lineRequest.quantity())) {
+					throw ApiException.invalidField("lines[" + i + "].quantity",
+							"only " + article.getStock() + " left in stock for this line");
+				}
+				article.removeFromStock(lineRequest.quantity());
 				sale.addLine(new Line(i + 1, article, lineRequest.quantity()));
 			}
 			Sale saved = saleDao.save(sale);

@@ -3,8 +3,14 @@ info:
   title: Store API — articles
   version: 1.0.0
   description: |
-    The catalog. Articles are global (no organization) and read-only through the API. For **ADMIN and REGULAR**
-    only (the SUPER_ADMIN gets 403: he has no organization to sell for).
+    The catalog, for **ADMIN and REGULAR** only (the SUPER_ADMIN gets 403: he has no organization to sell for).
+
+    Two kinds of articles:
+    - **common** (`organizationId` null, `stock` null = unlimited): the sample catalog, seen by every organization,
+      read-only through the API (changing or deleting one → 403);
+    - **an organization's own** (`organizationId` set, `stock` ≥ 0): seen only by its members (another
+      organization's article → 404, like a missing one), created, edited and deleted by its **ADMINs** (REGULAR →
+      403). Codes are generated per organization: `A-000001`, `A-000002`, ... (never reused, also after a delete).
 
     Java DTOs: `com.example.store.api.article`.
 servers:
@@ -19,15 +25,16 @@ paths:
     get:
       tags: [articles]
       operationId: listArticles
-      summary: One chunk of the catalog, ordered by code (infinite scroll)
+      summary: One chunk of the visible catalog, ordered by code (infinite scroll)
       description: |
-        Keyset pagination in fixed chunks of 20, ordered by `code`:
+        The common articles plus the caller's organization's own. Keyset pagination in fixed chunks of 20,
+        ordered by `code` (then id: a code may repeat):
         1. `GET /articles` → first chunk + `total`.
         2. `GET /articles?after=<nextCursor>` → next chunk (no `total`), until `nextCursor` is `null`.
 
         With `q`, only articles whose description **or** code contains `q` (case-insensitive, plain substring,
-        trimmed; blank = no filter) are returned, and `total` counts the matches. Keep the same `q` on every
-        chunk of one list.
+        trimmed; blank = no filter) are returned; with `inStock=true` only those that can be sold (stock above 0
+        or unlimited). `total` counts what is kept. Keep the same `q`/`inStock` on every chunk of one list.
       parameters:
         - name: q
           in: query
@@ -36,13 +43,20 @@ paths:
           schema:
             type: string
           example: pink
+        - name: inStock
+          in: query
+          required: false
+          description: true = skip articles with stock 0 (e.g. when picking articles to sell).
+          schema:
+            type: boolean
+            default: false
         - name: after
           in: query
           required: false
-          description: The `nextCursor` of the previous chunk (an article code). Absent for the first chunk.
+          description: The opaque `nextCursor` of the previous chunk, passed back unchanged. Absent for the first chunk.
           schema:
             type: string
-          example: ART-0020
+          example: QVJULTAwMjB8MWIyYzNkNGUtNWY2MC00NzE4LTI5M2EtNGI1YzZkN2U4Zjkw
       responses:
         '200':
           description: The chunk.
@@ -55,47 +69,247 @@ paths:
                   summary: First chunk (with total)
                   value:
                     items:
+                      - id: 5e6f7081-92a3-44b5-86c7-d8e9f0a1b2c3
+                        organizationId: 10000000-0000-0000-0000-00000000000a
+                        code: A-000001
+                        description: Fountain pen
+                        price: 14.90
+                        stock: 12
                       - id: 1b2c3d4e-5f60-4718-293a-4b5c6d7e8f90
+                        organizationId: null
                         code: ART-0001
                         description: Pen black
                         price: 1.20
-                    nextCursor: ART-0020
-                    total: 200
+                        stock: null
+                    nextCursor: QVJULTAwMjB8MWIyYzNkNGUtNWY2MC00NzE4LTI5M2EtNGI1YzZkN2U4Zjkw
+                    total: 201
                 lastChunk:
                   summary: Last chunk (no total, no cursor)
                   value:
                     items:
                       - id: 2c3d4e5f-6071-4829-3a4b-5c6d7e8f9001
+                        organizationId: null
                         code: ART-0200
                         description: Notebook white
                         price: 3.90
+                        stock: null
                     nextCursor: null
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+    post:
+      tags: [articles]
+      operationId: createArticle
+      summary: Create an article of the caller's organization (ADMIN)
+      description: |
+        Id, code (next `A-nnnnnn` of the organization) and organization (the caller's) are set by the server;
+        sending `code` or `organizationId` is an unknown field (400). The description is trimmed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticleCreateRequest'
+            example:
+              description: Fountain pen
+              price: 14.90
+              stock: 12
+      responses:
+        '201':
+          description: Created.
+          headers:
+            Location:
+              description: '`/articles/{id}` of the new article.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleResponse'
+        '400':
+          $ref: '#/components/responses/ArticleValidationError'
         '401':
           $ref: './common.yml#/components/responses/Unauthorized'
         '403':
           $ref: './common.yml#/components/responses/Forbidden'
 
+  /articles/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [articles]
+      operationId: getArticle
+      summary: One article (a common one or the caller's organization's own)
+      responses:
+        '200':
+          description: The article.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleResponse'
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+    patch:
+      tags: [articles]
+      operationId: updateArticle
+      summary: Edit an article of the caller's organization (ADMIN)
+      description: |
+        Partial update of description, price and stock, with the rules of `POST /articles`: an absent field stays
+        as it is, an explicit `null` is a 400, `code` (fixed at creation) or any other field is an unknown field
+        (400). Past sales keep the price they were made at. Common article → 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArticlePatchRequest'
+            example:
+              price: 15.50
+              stock: 30
+      responses:
+        '200':
+          description: The updated article.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleResponse'
+        '400':
+          $ref: '#/components/responses/ArticleValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+    delete:
+      tags: [articles]
+      operationId: deleteArticle
+      summary: Delete an article of the caller's organization (ADMIN)
+      description: Only an article that was never sold (past sales keep referring to theirs). Common article → 403.
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          $ref: './common.yml#/components/responses/ValidationError'
+        '401':
+          $ref: './common.yml#/components/responses/Unauthorized'
+        '403':
+          $ref: './common.yml#/components/responses/Forbidden'
+        '404':
+          $ref: './common.yml#/components/responses/NotFound'
+        '409':
+          description: The article has been sold.
+          content:
+            application/problem+json:
+              schema:
+                $ref: './common.yml#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Conflict
+                status: 409
+                detail: "This article has been sold: it can't be deleted, past sales keep referring to it"
+                instance: /articles/5e6f7081-92a3-44b5-86c7-d8e9f0a1b2c3
+
 components:
   securitySchemes:
     bearerAuth:
       $ref: './common.yml#/components/securitySchemes/bearerAuth'
+  responses:
+    ArticleValidationError:
+      description: |
+        Validation failed: `description` = `it must not be blank` / `it must be at most 255 characters`, `price` =
+        `it must not be null` / `it must be between 0 and 9999999999.99, with at most 2 decimals`, `stock` =
+        `it must not be null` / `it must be a whole number of at least 0`, `code` = `it is not a recognized field`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yml#/components/schemas/ValidationProblem'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: Validation failed
+            instance: /articles
+            errors:
+              stock: it must be a whole number of at least 0
   schemas:
     ArticleResponse:
       type: object
       description: Java `ArticleResponse`.
-      required: [id, code, description, price]
+      required: [id, organizationId, code, description, price, stock]
       properties:
         id:
           type: string
           format: uuid
+        organizationId:
+          type: [string, 'null']
+          format: uuid
+          description: The owning organization; `null` = a common article (read-only).
         code:
           type: string
-          description: Unique.
+          description: Unique within the organization (or among the common articles). Own articles `A-nnnnnn`.
         description:
           type: string
         price:
           type: number
           description: Current sale price in euros (2 decimals).
+        stock:
+          type: [integer, 'null']
+          minimum: 0
+          description: Pieces left; `null` = unlimited (common articles).
+
+    ArticleCreateRequest:
+      type: object
+      description: Java `ArticleCreateRequest`.
+      additionalProperties: false
+      required: [description, price, stock]
+      properties:
+        description:
+          type: string
+          maxLength: 255
+          description: Not blank; trimmed.
+        price:
+          type: number
+          minimum: 0
+          maximum: 9999999999.99
+          multipleOf: 0.01
+        stock:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+
+    ArticlePatchRequest:
+      type: object
+      description: Java `ArticlePatchRequest`. Same rules as `ArticleCreateRequest`, every field optional, none nullable.
+      additionalProperties: false
+      minProperties: 0
+      properties:
+        description:
+          type: string
+          maxLength: 255
+        price:
+          type: number
+          minimum: 0
+          maximum: 9999999999.99
+          multipleOf: 0.01
+        stock:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
 
     ArticleChunkResponse:
       type: object
@@ -109,10 +323,10 @@ components:
             $ref: '#/components/schemas/ArticleResponse'
         nextCursor:
           type: [string, 'null']
-          description: Pass as `?after=` for the next chunk; `null` on the last chunk.
+          description: Opaque; pass as `?after=` for the next chunk; `null` on the last chunk.
         total:
           type: integer
           format: int64
           description: |
-            All articles (or all matches of `q`). Only on the first chunk (request without `after`); the field is
-            absent on the following ones.
+            All visible articles (or all matches of `q`/`inStock`). Only on the first chunk (request without
+            `after`); the field is absent on the following ones.

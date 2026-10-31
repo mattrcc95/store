@@ -72,9 +72,11 @@ To reset everything: run `docker compose down -v` in `backend/`, then start the 
 | Delete a REGULAR of own organization | | ✅ |
 | Forgotten password of a REGULAR of own organization: create a one-time reset link (3 hours) to hand over | | ✅ |
 | Set a new password from a reset link (`#/reset-password/<token>`, no login needed) | ✅ | ✅ |
-| Articles: the whole catalog, loaded 20 at a time while scrolling, with the total and euro prices | ✅ | ✅ |
+| Articles: the common catalog plus the organization's own articles, loaded 20 at a time while scrolling, with the total, euro prices and stock (common articles: unlimited). A click on a row opens the article. | ✅ | ✅ |
+| Create an article of own organization ("Create article": description, price, stock starting at 0; the code `A-000001`, … is generated). Fields left empty or invalid turn red when submitting and nothing is sent. | | ✅ |
+| Edit an own article (description, price, stock; "Edit" in the article modal) or delete one never sold (red trash can, then "Yes" in the confirmation bar at the bottom). Common articles are read-only. | | ✅ |
 | Article search: type a name or code, the list filters once typing pauses (250 ms) | ✅ | ✅ |
-| New sale: start one, add articles from a search dropdown (more matches load while scrolling inside it), choose the quantity in a modal with a live line total, edit or remove lines, then confirm closing. More than 20 pieces of an article are split over lines of at most 20. The sale in progress survives a page reload (`sessionStorage`, per user). | ✅ | ✅ |
+| New sale: start one, add articles from a search dropdown (more matches load while scrolling inside it), choose the quantity in a modal with a live line total, edit or remove lines, then confirm closing. Sold-out articles are not offered, and a line can't take more pieces than the stock left (minus the other lines of the article); the backend checks again when closing. More than 20 pieces of an article are split over lines of at most 20. The sale in progress survives a page reload (`sessionStorage`, per user). | ✅ | ✅ |
 | Sale journal: the organization's sales, newest first, 20 at a time while scrolling (date, seller, lines, total). A click opens the sale with its lines and their price at sale time; a click on a line shows its article with the current sale price. | ✅ | ✅ |
 
 ### Master console (SUPER_ADMIN)
@@ -121,7 +123,8 @@ frontend/
 │   ├── ui.jsx          login, layout, profile, user list/detail, create-user form
 │   ├── style.css
 │   └── *.test.js(x)    tests of the API client/session and the shared components
-├── client/             index.html, vite.config.js, src/main.jsx, src/App.jsx (routes, users, articles),
+├── client/             index.html, vite.config.js, src/main.jsx, src/App.jsx (routes, users), src/articles.jsx (catalog,
+│                       article modal, create/edit/delete),
 │                       src/sales.jsx (new sale, sale journal), src/lists.js (chunked lists, search pause)
 │                       and their tests
 ├── master-console/     same structure
@@ -140,7 +143,8 @@ frontend/
   - REGULAR sees the sales tabs, the articles and the profile, ADMIN also the users of their organization, and each app refuses the other roles;
   - the articles load chunk by chunk while scrolling (with a fake `IntersectionObserver`, which happy-dom lacks), stop at the last chunk and on an error;
   - the article search sends one request per typing pause (not per letter), scrolls its matches, and drops a late answer to an older search;
-  - new sale: splitting quantities over lines of at most 20; the dropdown scrolls its matches; the live line total; editing and removing lines; the sale survives a reload; closing sends only articles and quantities, then starts an empty sale; backend errors are shown on their line; discarding;
+  - articles: stock column, "Create article" for ADMINs only, the form's checks (red only after submitting, cleared when edited, nothing sent while invalid, backend messages on their field), the read-only article modal for REGULARs and common articles, editing, deleting only after "Yes" in the bottom bar, a refused (sold) delete;
+  - new sale: splitting quantities over lines of at most 20; the dropdown asks for in-stock articles only and scrolls its matches; a line can't exceed the stock left; the live line total; editing and removing lines; the sale survives a reload; closing sends only articles and quantities, then starts an empty sale; backend errors are shown on their line; discarding;
   - sale journal: chunks while scrolling, no ids shown, the sale modal with price at sale time and, per line, the article's current sale price;
   - organization counts, create, ADMIN creation, delete only after typing the name, user filter, no self-delete.
 

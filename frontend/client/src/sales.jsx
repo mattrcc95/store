@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { api } from '../../shared/api.js';
 import { useLoad, useSubmit } from '../../shared/hooks.js';
 import { Banner, ErrorBanner, Field, Loaded, Loading, Modal, Page } from '../../shared/ui.jsx';
-import { DATE_TIME, EUROS, articlesPath, useChunks, useSearchTerm } from './lists.js';
+import { DATE_TIME, EUROS, articlesPath, stockText, useChunks, useSearchTerm } from './lists.js';
 
 // ---- new sale ----
 
@@ -167,6 +167,7 @@ export function NewSalePage({ me }) {
 
 			{editing && (
 				<LineModal article={editing.article} initialQuantity={editing.quantity}
+					available={availableForLine(lines, editing.article, editing.index)}
 					isNew={editing.index === undefined} onSave={saveLine} onClose={() => setEditing(null)} />
 			)}
 			{confirming === 'close' && (
@@ -196,13 +197,15 @@ export function NewSalePage({ me }) {
 	);
 }
 
-// Search box with a dropdown of matching articles (name or code), scrolled in chunks inside the dropdown.
+// Search box with a dropdown of matching articles (name or code) that can be sold (no sold-out ones), scrolled
+// in chunks inside the dropdown.
 function ArticlePicker({ onPick }) {
 	const [text, setText] = useState('');
 	const term = useSearchTerm(text);
 	const open = text.trim() !== '' && term !== '';
 	// Closed: nothing to load. Reopened: a fresh list (its marker is a new element).
-	const list = useChunks(open ? term : '', (key, cursor) => (key ? articlesPath(key, cursor) : null));
+	const list = useChunks(open ? term : '',
+		(key, cursor) => (key ? articlesPath(key, cursor, { inStock: true }) : null));
 	const pick = (article) => {
 		setText('');
 		onPick(article);
@@ -219,6 +222,7 @@ function ArticlePicker({ onPick }) {
 							<span class="code">{article.code}</span>
 							<span>{article.description}</span>
 							<span class="num">{EUROS.format(article.price)}</span>
+							<span class="num stock">{article.stock == null ? '' : `${article.stock} in stock`}</span>
 						</button>
 					))}
 					{list.error && <ErrorBanner error={list.error} />}
@@ -230,14 +234,28 @@ function ArticlePicker({ onPick }) {
 	);
 }
 
-// Chooses the quantity of an article; the line total follows as you type. Quantities above 20 are split.
-function LineModal({ article, initialQuantity, isNew, onSave, onClose }) {
+// Pieces of the article this line may still hold: its stock (as it was when picked) minus what the other lines of
+// the draft already take. null = unlimited. The backend checks again against the current stock when closing.
+export function availableForLine(lines, article, index) {
+	if (article.stock == null) return null; // also undefined: a draft saved before articles had a stock
+	const taken = lines
+		.filter((line, i) => i !== index && line.article.id === article.id)
+		.reduce((sum, line) => sum + line.quantity, 0);
+	return Math.max(article.stock - taken, 0);
+}
+
+// Chooses the quantity of an article; the line total follows as you type. Quantities above 20 are split; more than
+// `available` (null = unlimited) can't be chosen.
+function LineModal({ article, initialQuantity, available, isNew, onSave, onClose }) {
 	const [text, setText] = useState(String(initialQuantity));
-	const quantity = /^\d+$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null;
+	const typed = /^\d+$/.test(text.trim()) && Number(text) >= 1 ? Number(text) : null;
+	const tooMany = typed !== null && available !== null && typed > available;
+	const quantity = tooMany ? null : typed;
 	const save = (e) => {
 		e.preventDefault();
 		if (quantity !== null) onSave(quantity);
 	};
+	const limits = `At most ${MAX_LINE_QUANTITY} per line: more are split over several lines.`;
 	return (
 		<Modal title={isNew ? 'Add line' : 'Edit line'} onClose={onClose}>
 			<form onSubmit={save}>
@@ -245,10 +263,12 @@ function LineModal({ article, initialQuantity, isNew, onSave, onClose }) {
 					<dt>Code</dt><dd>{article.code}</dd>
 					<dt>Description</dt><dd>{article.description}</dd>
 					<dt>Price</dt><dd>{EUROS.format(article.price)}</dd>
+					<dt>Stock</dt><dd>{stockText(article.stock)}</dd>
 				</dl>
 				<Field label="Quantity" type="number" name="quantity" min="1" step="1" autoFocus value={text}
 					onInput={(e) => setText(e.currentTarget.value)}
-					hint={`At most ${MAX_LINE_QUANTITY} per line: more are split over several lines.`} />
+					error={tooMany ? `Only ${available} left in stock for this line` : null}
+					hint={available === null ? limits : `${available} available for this line. ${limits}`} />
 				<p>Line total: <strong class="line-total">{quantity === null ? '—' : euros(cents(article.price) * quantity)}</strong></p>
 				<div class="buttons">
 					<button disabled={quantity === null}>{isNew ? 'Add to sale' : 'Save line'}</button>

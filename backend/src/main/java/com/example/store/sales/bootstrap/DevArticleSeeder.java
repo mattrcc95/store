@@ -17,8 +17,9 @@ import com.example.store.sales.Article;
 import com.example.store.sales.ArticleDao;
 
 // Local development only (profile "local"): fills an empty catalog with 200 sample articles, every product
-// in every color (codes ART-0001..ART-0200). Articles are shared by all organizations; outside local
-// development they come from an external source. Does nothing once any article exists.
+// in every color (codes ART-0001..ART-0200). They are common articles: no organization (every organization sees
+// them), unlimited stock. Outside local development they come from deploy/articles.sql. Does nothing once any
+// article exists.
 @Component
 @Profile("local")
 @Order(2)

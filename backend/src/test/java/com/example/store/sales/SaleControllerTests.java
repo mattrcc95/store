@@ -357,6 +357,45 @@ class SaleControllerTests extends IntegrationTestSupport {
 		assertThat(saleRepository.count()).isEqualTo(3);
 	}
 
+	private Article ownArticle(String organizationId, int stock) {
+		return articleRepository.save(new Article(UUID.fromString(organizationId), "A-000001", "Own pen",
+				new BigDecimal("3.00"), stock));
+	}
+
+	private int stockOf(Article article) {
+		return articleRepository.findById(article.getId()).orElseThrow().getStock();
+	}
+
+	@Test
+	void sellingLowersTheStockAndASaleNeedingMoreThanIsLeftIsRefusedAsAWhole() throws Exception {
+		Article own = ownArticle(ORG_A, 5);
+
+		perform(regularA, post("/sales"), saleOf(own.getId(), 3)).andExpect(status().isCreated());
+		assertThat(stockOf(own)).isEqualTo(2);
+
+		// 2 + 1 on two lines: the second goes over, nothing is sold (not even the common PEN, unlimited)
+		perform(regularA, post("/sales"), saleOf(PEN, 20, own.getId(), 2, own.getId(), 1))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors['lines[2].quantity']").value("only 0 left in stock for this line"));
+		assertThat(stockOf(own)).isEqualTo(2);
+		assertThat(saleRepository.count()).isEqualTo(4);
+
+		// exactly what is left
+		perform(adminA, post("/sales"), saleOf(own.getId(), 1, PEN, 20, own.getId(), 1))
+				.andExpect(status().isCreated());
+		assertThat(stockOf(own)).isZero();
+	}
+
+	@Test
+	void anotherOrganizationsArticleCannotBeSold() throws Exception {
+		Article ofB = ownArticle(ORG_B, 5);
+
+		perform(regularA, post("/sales"), saleOf(ofB.getId(), 1))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors['lines[0].articleId']").value("no article has this id"));
+		assertThat(stockOf(ofB)).isEqualTo(5);
+	}
+
 	// {"lines": [{"articleId": a1, "quantity": q1}, ...]} from alternating article ids and quantities.
 	static String saleOf(Object... articlesAndQuantities) {
 		List<String> lines = new ArrayList<>();

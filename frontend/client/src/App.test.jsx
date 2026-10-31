@@ -103,8 +103,11 @@ describe('Store client', () => {
 		expect(texts(root, '.banner.warning')[0]).toContain('no longer valid');
 	});
 
-	it('loads the articles chunk by chunk while scrolling, with the total and euro prices', async () => {
-		const article = (i) => ({ id: `a${i}`, code: `ART-${String(i).padStart(3, '0')}`, description: `Article ${i}`, price: i + 0.5 });
+	it('loads the articles chunk by chunk while scrolling, with the total, euro prices and stock', async () => {
+		const article = (i) => ({
+			id: `a${i}`, organizationId: null, code: `ART-${String(i).padStart(3, '0')}`, description: `Article ${i}`,
+			price: i + 0.5, stock: null,
+		});
 		const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => article(from + i));
 		const scrollToEnd = fakeIntersectionObserver();
 		const root = mount(<App />);
@@ -121,7 +124,7 @@ describe('Store client', () => {
 		expect(root.querySelector('h1').textContent).toBe('Articles');
 		expect(root.textContent).toContain('45 articles in the catalog.');
 		expect(texts(root, 'tbody tr')).toHaveLength(20);
-		expect(texts(root, 'tbody tr:first-child td')).toEqual(['ART-001', 'Article 1', '€1.50']);
+		expect(texts(root, 'tbody tr:first-child td')).toEqual(['ART-001', 'Article 1', '€1.50', 'Unlimited']);
 
 		await scrollToEnd();
 		expect(texts(root, 'tbody tr')).toHaveLength(40);

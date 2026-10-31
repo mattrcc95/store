@@ -72,10 +72,10 @@ describe('new sale', () => {
 	}
 
 	const routes = {
-		'GET /articles?q=pen': { body: { items: [PEN], nextCursor: 'PEN-1', total: 2 } },
-		'GET /articles?q=pen&after=PEN-1': { body: { items: [GEL], nextCursor: null } },
-		'GET /articles?q=PEN-1': { body: { items: [PEN], nextCursor: null, total: 1 } },
-		'GET /articles?q=PEN-2': { body: { items: [GEL], nextCursor: null, total: 1 } },
+		'GET /articles?q=pen&inStock=true': { body: { items: [PEN], nextCursor: 'PEN-1', total: 2 } },
+		'GET /articles?q=pen&inStock=true&after=PEN-1': { body: { items: [GEL], nextCursor: null } },
+		'GET /articles?q=PEN-1&inStock=true': { body: { items: [PEN], nextCursor: null, total: 1 } },
+		'GET /articles?q=PEN-2&inStock=true': { body: { items: [GEL], nextCursor: null, total: 1 } },
 	};
 
 	it('builds a sale from searched articles, edits it, keeps it over a reload and closes it', async () => {
@@ -167,6 +167,34 @@ describe('new sale', () => {
 		expect(texts(root, '.banner.error')).toEqual(['Validation failed']);
 		expect(root.querySelector('table.draft tbody tr').textContent).toContain('no article has this id');
 		expect(rows(root).map((r) => r[3])).toEqual(['2']);
+	});
+
+	it('offers only articles in stock and never more pieces than are left', async () => {
+		const INK = { id: 'a3', organizationId: 'o1', code: 'A-000001', description: 'Ink', price: 3, stock: 5 };
+		sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ lines: [{ key: 'k1', article: INK, quantity: 3 }] }));
+		const scrollToEnd = fakeIntersectionObserver();
+		const root = mount(<App />);
+		await logIn(root, { 'GET /articles?q=A-000001&inStock=true': { body: { items: [INK], nextCursor: null, total: 1 } } });
+		await goTo('/sale');
+
+		// the dropdown asks for sellable articles only and shows what is left
+		await search(root, scrollToEnd, 'A-000001');
+		expect(texts(root, '.dropdown .option .stock')).toEqual(['5 in stock']);
+
+		// 3 of 5 are already on the draft: 2 more at most
+		await click(root.querySelector('.dropdown .option'));
+		const quantity = modal(root).querySelector('input[name="quantity"]');
+		expect(modal(root).textContent).toContain('2 available for this line.');
+		await type(quantity, '3');
+		expect(texts(modal(root), '.field-error')).toEqual(['Only 2 left in stock for this line']);
+		expect(button(modal(root), 'Add to sale').disabled).toBe(true);
+		await type(quantity, '2');
+		await submit(modal(root).querySelector('form'));
+		expect(rows(root).map((r) => r[3])).toEqual(['5']);
+
+		// editing a line counts the other lines only
+		await click(button(root.querySelector('table.draft tbody tr'), 'Edit'));
+		expect(modal(root).textContent).toContain('5 available for this line.');
 	});
 
 	it('discards the sale after confirmation', async () => {

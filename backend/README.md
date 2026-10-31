@@ -160,7 +160,7 @@ With the `local` profile, `DevDataSeeder` fills an **empty** database (no organi
 | organization_4 | george.ellis | amelia.clarke, oliver.grant, hannah.price |
 | organization_5 | isabella.morgan | samuel.brooks, chloe.ward, benjamin.shaw |
 
-`DevArticleSeeder` (same profile) fills an **empty** catalog with 200 sample articles, shared by all organizations: 20 products × 10 colors, codes `ART-0001` … `ART-0200` (e.g. `ART-0001` = "Ballpoint pen, black", 1.20). Outside local development articles come from an external source. No sample sales are created.
+`DevArticleSeeder` (same profile) fills an **empty** catalog with 200 sample **common** articles (no organization, seen by all, unlimited stock): 20 products × 10 colors, codes `ART-0001` … `ART-0200` (e.g. `ART-0001` = "Ballpoint pen, black", 1.20). Outside local development they come from `deploy/articles.sql`. No sample sales are created.
 
 ## Permissions
 
@@ -360,7 +360,7 @@ There is no `DELETE /organizations/{id}` (405): see [Purging an organization](#p
 
 ### Sales
 
-Every sale belongs to an organization (`organizationId`); its lines belong to it through the sale. Articles are shared by all organizations.
+Every sale belongs to an organization (`organizationId`); its lines belong to it through the sale. A sale may use the common articles and its organization's own (see [Articles](#articles)).
 
 - ADMIN and REGULAR create sales for their own organization and see all of its sales. A sale of another organization is 404.
 - SUPER_ADMIN sees the sales of any organization but can't create one (403): it has no organization.
@@ -397,7 +397,8 @@ The server sets everything else:
 Validation (400, `errors` keyed by path):
 
 - at least one line (`lines`), and no `null` line (`lines[i]`);
-- `articleId` must be set and exist (`lines[i].articleId`);
+- `articleId` must be set and name a common article or one of the caller's organization (`lines[i].articleId`);
+- the article must have enough stock left (`lines[i].quantity` = `only <n> left in stock for this line`): sold pieces leave the stock, see [Stock and sales](#articles);
 - `quantity` must be a whole number from 1 to 20 (`lines[i].quantity`);
 - unknown fields such as `total` or `price` are rejected.
 
@@ -430,24 +431,35 @@ How it stays fast at any depth (measured on 1,000,000 sales with 3,000,000 lines
 
 ### Articles
 
-The catalog is shared by all organizations: every ADMIN and REGULAR sees all articles. The SUPER_ADMIN gets 403 (the catalog is for the store client).
+Two kinds of articles, both served by the same endpoints (ADMIN and REGULAR only; the SUPER_ADMIN gets 403, the catalog is for the store client):
 
-`GET /articles` returns the catalog in chunks of 20, sorted by `code`, for infinite scrolling. The first request has no cursor and also returns `total` (all articles):
+- **Common articles** (`organizationId` null): the sample catalog (`ART-0001` …), seen by every organization, with unlimited stock (`stock` null). Nobody changes them through the API (403).
+- **An organization's own articles**: seen only by its members (another organization's article is 404, like a missing one). Its **ADMINs** create, edit and delete them; REGULARs only read. The code is generated per organization (`A-000001`, `A-000002`, …) from a counter that never goes back, also after a delete; the stock is a whole number ≥ 0.
+
+`GET /articles` returns the visible catalog (common + own) in chunks of 20, sorted by `code`, for infinite scrolling. The first request has no cursor and also returns `total`:
 
 ```json
-{ "items": [ { "id": "…", "code": "ART-0001", "description": "Ballpoint pen, black", "price": 1.20 } ],
-  "nextCursor": "ART-0020", "total": 200 }
+{ "items": [ { "id": "…", "organizationId": "…", "code": "A-000001", "description": "Fountain pen", "price": 14.90, "stock": 12 },
+             { "id": "…", "organizationId": null, "code": "ART-0001", "description": "Ballpoint pen, black", "price": 1.20, "stock": null } ],
+  "nextCursor": "QVJULTAwMTl8…", "total": 201 }
 ```
 
-The next chunk is `GET /articles?after=<nextCursor>`, which returns only `items` and `nextCursor`. Repeat until `nextCursor` is `null`.
+The next chunk is `GET /articles?after=<nextCursor>`, which returns only `items` and `nextCursor`. Repeat until `nextCursor` is `null`. The cursor is opaque (base64url of the last row's code and id); an invalid one is 400 `errors.after`.
 
-This is keyset pagination: each chunk is read as `code > :after ORDER BY code LIMIT 21` on the unique index of `code`, so it costs the same however far you scroll. Articles added or removed while someone scrolls don't cause duplicates or skipped rows. The one extra row tells whether another chunk follows. The total is counted only on the first request, not on every chunk.
+This is keyset pagination on `(code, id)` (index `ix_article_code_id`): a code may repeat (a common article and an own one, or two organizations), so the id breaks ties. Each chunk costs the same however far you scroll, and articles added or removed meanwhile cause no duplicates or skipped rows. The one extra row tells whether another chunk follows. The total is counted only on the first request. `inStock=true` keeps only articles that can be sold (stock above 0 or unlimited): the New sale dropdown uses it.
+
+`POST /articles` (ADMIN) takes `{description, price, stock}`: description not blank (≤ 255 characters, trimmed), price 0 … 9,999,999,999.99 with at most 2 decimals, stock a whole number ≥ 0. Id, code and organization (the caller's) are set by the server; sending `code` or `organizationId` is an unknown field (400). `PATCH /articles/{id}` (ADMIN) takes the same fields, all optional (absent = unchanged, explicit `null` = 400); the code can't be changed. Past sales keep the price they were made at. `DELETE /articles/{id}` (ADMIN) only deletes an article never sold (409 otherwise: sale lines keep referring to theirs).
+
+**Stock and sales:** closing a sale takes the sold pieces out of the articles' stock (unlimited stays unlimited). The articles are locked (`SELECT … FOR UPDATE`, in id order) until the sale is saved, so concurrent sales of the same article take turns, and an edit locks the article the same way. Lines are checked one by one: the first line that needs more than is left fails the whole sale (400 `lines[i].quantity` = `only <n> left in stock for this line`, nothing saved, no stock changed).
 
 | Method & path | Body | Success | Notable errors |
 |---|---|---|---|
-| `GET /articles` | | 200: first chunk + `total` (ADMIN, REGULAR) | 403 SUPER_ADMIN |
-| `GET /articles?after=<code>` | | 200: the next chunk after that code | 403 SUPER_ADMIN |
-| `GET /articles?q=<text>[&after=<code>]` | | 200: the same, only articles whose description or code contains the text; `total` = number of matches | 403 SUPER_ADMIN |
+| `GET /articles[?after=…]` | | 200: a chunk (first one + `total`) of the common and own articles (ADMIN, REGULAR) | 400 invalid `after` · 403 SUPER_ADMIN |
+| `GET /articles?q=<text>[&inStock=true][&after=…]` | | 200: the same, only matches of the text (and sellable ones); `total` = number of matches | 400 invalid `after` · 403 SUPER_ADMIN |
+| `GET /articles/{id}` | | 200: a common or own article | 404 (also another organization's) · 400 malformed id |
+| `POST /articles` | `{description, price, stock}` | 201 + `Location`: the article, code `A-nnnnnn` (ADMIN) | 400 validation · 403 REGULAR/SUPER_ADMIN |
+| `PATCH /articles/{id}` | any of `{description, price, stock}` | 200: the article (ADMIN) | 400 validation · 403 common article or REGULAR · 404 |
+| `DELETE /articles/{id}` | | 204 (ADMIN) | 409 sold · 403 common article or REGULAR · 404 |
 
 #### Search
 
@@ -475,9 +487,9 @@ Validation errors (400) add an `errors` map with fixed English messages, indepen
 |---|---|
 | 400 | Invalid body, unknown field, malformed UUID |
 | 401 | Bad credentials at login. Also a missing, malformed, expired, foreign or revoked token, or a deleted user; these carry a `WWW-Authenticate: Bearer` header. |
-| 403 | The role may not use this endpoint, the action is forbidden (delete yourself, change the SUPER_ADMIN username), or a browser request comes from an origin not allowed by CORS |
+| 403 | The role may not use this endpoint, the action is forbidden (delete yourself, change the SUPER_ADMIN username, change a common article), or a browser request comes from an origin not allowed by CORS |
 | 404 | Missing, or outside the caller's reach |
-| 409 | Duplicate username or organization name, last ADMIN of an organization, or a concurrent change that hit a DB constraint |
+| 409 | Duplicate username or organization name, last ADMIN of an organization, deleting a sold article, or a concurrent change that hit a DB constraint |
 | 500 | Anything unexpected (database down, a bug): a generic message, details only in the log |
 
 ## Logging
@@ -486,7 +498,7 @@ Plain text lines on standard output (Render's *Logs* tab). **No personal data:**
 
 | Level | When | Example |
 |---|---|---|
-| INFO | A workflow starts: organization create/rename, user create, own profile update, sale closing | `Sale closing started: by <user id>, organization <id>, 3 lines` |
+| INFO | A workflow starts: organization create/rename, user create, own profile update, sale closing, article create/update/delete | `Sale closing started: by <user id>, organization <id>, 3 lines` |
 | INFO | It is **committed**; written after the commit, so it only appears for changes really stored | `Sale closed: id <id>, organization <id>, 3 lines, total 37.20` |
 | INFO | Nothing to change (same organization name, profile update without differences) | `Profile update: user <id> unchanged` |
 | WARN | A workflow is rejected: status and field only, never the message (it may quote user input) | `User creation rejected: by <id>, 409 CONFLICT` |
@@ -507,7 +519,7 @@ One database, **one Postgres schema per module**, matching the Java packages:
 | Schema | Java package | Tables |
 |---|---|---|
 | `identity` | `com.example.store.identity` | `organizations`, `users` |
-| `sales` | `com.example.store.sales` | `article`, `sale`, `line` |
+| `sales` | `com.example.store.sales` | `article`, `article_code_counter`, `sale`, `line` |
 
 Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and SQL always qualifies tables (`identity.users`). Foreign keys across schemas are allowed. Flyway keeps a single history (`public.flyway_schema_history`) for the whole database.
 
@@ -520,6 +532,7 @@ Entities name their schema explicitly (`@Table(schema = "identity", ...)`) and S
 | `V5__article_search.sql` | Extension `pg_trgm` (in `public`) and trigram GIN indexes on `sales.article` `description` and `code`, for the [article search](#search) |
 | `V6__sale_totals_and_seller.sql` | `sales.sale` `total` (≥ 0), `line_count` (≥ 0), `created_by` (seller's "name surname", text, no FK). Added nullable, backfilled from the lines (`created_by` = `unknown`), then made NOT NULL |
 | `V7__password_reset_links.sql` | `identity.password_reset_link`: one live link per user (unique `user_id`, FK `ON DELETE CASCADE`), SHA-256 of the secret (unique), `created_at`/`expires_at` (`timestamptz`). The first migration added after the hosted database existed |
+| `V8__article_organization_and_stock.sql` | `sales.article` `organization_id` (nullable: null = common; FK `ON DELETE RESTRICT`) and `stock` (≥ 0; required when `organization_id` is set, null = unlimited); `uk_article_code` replaced by unique `(organization_id, code)` plus a partial unique index on `code` for the common articles, index `(code, article_id)` for the keyset; `sales.article_code_counter(organization_id, last_number)` for the generated codes |
 
 Rules: every entity change needs a migration, and once a real deployment exists a migration that was already applied there is never edited (a new `V<n>__*.sql` instead).
 Until a first real deployment exists, a change either goes into the last script or into a new one, decided case by case (V1–V4 are a compacted history, V5 and V6 were added on top). When a script is edited, a database migrated with its old version fails Flyway validation at startup and has to be recreated (`docker compose down -v`). After deleting or renaming a migration, build with `mvnw clean`: stale copies in `target/classes` otherwise make Flyway fail with "more than one migration with version N".
@@ -536,7 +549,7 @@ In one transaction (all or nothing), it deletes the organization and **every row
 
 - The tables are not listed anywhere: at run time the purge walks the foreign keys in the Postgres catalog, starting from `identity.organizations`, and deletes the deepest rows first. A table added later is purged automatically.
 - Foreign keys `ON DELETE SET NULL` / `SET DEFAULT` are not followed: those rows are kept and Postgres clears the reference.
-- Only references *towards* the organization are followed: the articles that lines point to stay.
+- Only references *towards* the organization are followed: the organization's own articles (and their code counter) go, the common articles that lines point to stay.
 - A cycle of foreign keys (e.g. a self-referencing table) makes the purge fail with "cyclic foreign keys", and nothing is deleted. Such a table will need explicit handling.
 - It returns the deleted rows per table (`identity.organizations | 1`, `identity.users | 4`, `sales.line | …`, `sales.sale | …`). An unknown id deletes nothing.
 

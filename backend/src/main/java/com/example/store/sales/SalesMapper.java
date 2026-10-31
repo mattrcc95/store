@@ -12,7 +12,8 @@ final class SalesMapper {
 	}
 
 	static ArticleResponse toResponse(Article article) {
-		return new ArticleResponse(article.getId(), article.getCode(), article.getDescription(), article.getPrice());
+		return new ArticleResponse(article.getId(), article.getOrganizationId(), article.getCode(),
+				article.getDescription(), article.getPrice(), article.getStock());
 	}
 
 	// Reads the lines and their articles: load them with the sale (SaleRepository's entity graph).
