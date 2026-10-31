@@ -91,6 +91,10 @@ public class SecurityConfig {
 				.requestMatchers(HttpMethod.GET, "/users", "/users/*").hasAnyRole(superAdmin, admin)
 				.requestMatchers(HttpMethod.DELETE, "/users/*").hasAnyRole(superAdmin, admin)
 				// The catalog is for the store client; the SUPER_ADMIN has no organization to sell for.
+				// Only ADMINs change it.
+				.requestMatchers(HttpMethod.POST, "/articles").hasRole(admin)
+				.requestMatchers(HttpMethod.PATCH, "/articles/*").hasRole(admin)
+				.requestMatchers(HttpMethod.DELETE, "/articles/*").hasRole(admin)
 				.requestMatchers("/articles", "/articles/**").hasAnyRole(admin, "REGULAR")
 				// Selling needs an organization: not the SUPER_ADMIN.
 				.requestMatchers(HttpMethod.POST, "/sales").hasAnyRole(admin, "REGULAR")

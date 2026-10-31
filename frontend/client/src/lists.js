@@ -8,6 +8,9 @@ export const EUROS = new Intl.NumberFormat('en-IE', { style: 'currency', currenc
 
 export const DATE_TIME = new Intl.DateTimeFormat('en-IE', { dateStyle: 'medium', timeStyle: 'short' });
 
+// An article's stock: null = unlimited (common articles; undefined in a sale draft saved before stock existed).
+export const stockText = (stock) => (stock == null ? 'Unlimited' : String(stock));
+
 // Typing pauses this long before the search runs, so a word typed quickly costs one request, not one per letter.
 export const SEARCH_DELAY_MS = 250;
 
@@ -23,10 +26,12 @@ export function useSearchTerm(text) {
 	return term;
 }
 
-// GET /articles, one chunk: the whole catalog or the matches of the term, after the cursor if any.
-export function articlesPath(term, cursor) {
+// GET /articles, one chunk: the whole catalog or the matches of the term, after the cursor if any. inStock: only
+// articles that can be sold (stock above 0 or unlimited).
+export function articlesPath(term, cursor, { inStock = false } = {}) {
 	const params = new URLSearchParams();
 	if (term) params.set('q', term);
+	if (inStock) params.set('inStock', 'true');
 	if (cursor) params.set('after', cursor);
 	const query = String(params);
 	return query ? `/articles?${query}` : '/articles';
@@ -38,6 +43,7 @@ let lists = 0;
 // next one each time the element given `ref={list.marker}` scrolls into view, until nextCursor is null.
 // pathOf(key, cursor) builds each request (null = load nothing). A new key restarts the list with its own id:
 // answers that arrive for an older list (e.g. the user kept typing) are dropped, even if the key is the same again.
+// reload() restarts it the same way with the same key (e.g. after the data changed).
 export function useChunks(key, pathOf) {
 	const fresh = () => ({
 		id: ++lists, key, items: [], total: null, cursor: null, done: false, loading: false, error: null,
@@ -76,5 +82,5 @@ export function useChunks(key, pathOf) {
 		return () => observer.disconnect();
 	}, [list]);
 
-	return { ...list, marker };
+	return { ...list, marker, reload: () => setList(fresh()) };
 }

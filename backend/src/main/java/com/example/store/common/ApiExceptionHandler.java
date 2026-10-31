@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolation;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,8 +42,8 @@ public class ApiExceptionHandler {
 	static final String NOT_NULL_MESSAGE = "it must not be null";
 
 	// Fixed English messages per constraint, so responses don't depend on the JVM/system locale
-	// (Hibernate Validator's default messages are localized). An unmapped constraint falls back to the default
-	// message and is logged as an error: it needs an entry here.
+	// (Hibernate Validator's default messages are localized). Other constraints must carry their own English
+	// message (message = "..."); one that has neither falls back to the default message and is logged as an error.
 	private static final Map<String, String> CONSTRAINT_MESSAGES = Map.of(
 			"NotNull", NOT_NULL_MESSAGE,
 			"NotBlank", "it must not be blank",
@@ -64,7 +65,7 @@ public class ApiExceptionHandler {
 	ProblemDetail handleInvalidBody(MethodArgumentNotValidException ex) {
 		Map<String, String> errors = new LinkedHashMap<>();
 		for (FieldError error : ex.getBindingResult().getFieldErrors()) {
-			String message = CONSTRAINT_MESSAGES.get(error.getCode());
+			String message = CONSTRAINT_MESSAGES.getOrDefault(error.getCode(), ownMessage(error));
 			if (message == null) {
 				log.error("No fixed message for constraint {} (field {}): the localized default is returned",
 						error.getCode(), error.getField());
@@ -132,6 +133,16 @@ public class ApiExceptionHandler {
 		return ResponseEntity.internalServerError()
 				.body(ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
 						"Unexpected error: the request could not be completed"));
+	}
+
+	// The message written on the constraint itself (@Min(message = "...")), already fixed English; null when the
+	// constraint uses its default, localized one ("{jakarta.validation...}").
+	private static String ownMessage(FieldError error) {
+		if (!error.contains(ConstraintViolation.class)) {
+			return null;
+		}
+		String template = error.unwrap(ConstraintViolation.class).getMessageTemplate();
+		return template.startsWith("{") ? null : template;
 	}
 
 	private static ProblemDetail validationProblem(Map<String, String> errors) {

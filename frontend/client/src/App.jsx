@@ -1,19 +1,17 @@
-import { useState } from 'preact/hooks';
-
 import { api } from '../../shared/api.js';
 import { useLoad, useLoggedIn, useRoute } from '../../shared/hooks.js';
 import {
-	CreateUserForm, ErrorBanner, Field, Loaded, Loading, LoginPage, NotFound, Page, ProfilePage, ResetPasswordPage,
-	Shell, UserPage, UserTable,
+	CreateUserForm, ErrorBanner, Loaded, Loading, LoginPage, NotFound, Page, ProfilePage, ResetPasswordPage, Shell,
+	UserPage, UserTable,
 } from '../../shared/ui.jsx';
-import { EUROS, articlesPath, useChunks, useSearchTerm } from './lists.js';
+import { ArticlesPage } from './articles.jsx';
 import { NewSalePage, SaleJournalPage } from './sales.jsx';
 
 export { SEARCH_DELAY_MS } from './lists.js';
 
 // Store client: for ADMIN and REGULAR users. Everybody manages their own profile, sells (new sale), browses the
 // organization's sale journal and the article catalog; an ADMIN also manages the REGULAR users of their
-// organization (list, view, create, delete). The SUPER_ADMIN uses the master console.
+// organization (list, view, create, delete) and its own articles (create, edit, delete). The SUPER_ADMIN uses the master console.
 
 // A password reset link (#/reset-password/<token>) opens its page whether somebody is logged in or not.
 export function App() {
@@ -57,7 +55,7 @@ function ClientPage({ route, me, isAdmin, onProfileSaved }) {
 	if (section === 'profile' && !id) return <ProfilePage me={me} showId={false} onSaved={onProfileSaved} />;
 	if (section === 'sale' && !id) return <NewSalePage me={me} />;
 	if (section === 'journal' && !id) return <SaleJournalPage />;
-	if (section === 'articles' && !id) return <ArticlesPage />;
+	if (section === 'articles' && !id) return <ArticlesPage isAdmin={isAdmin} />;
 	if (isAdmin && section === 'users' && !id) return <UsersPage me={me} />;
 	// Whoever an ADMIN can open, they can delete (only REGULARs of their own organization are visible).
 	if (isAdmin && section === 'users') {
@@ -76,40 +74,6 @@ function UsersPage({ me }) {
 				{(list) => <UserTable users={list} empty="No REGULAR users yet." />}
 			</Loaded>
 			<CreateUserForm title="Add a REGULAR user" onCreated={users.reload} />
-		</Page>
-	);
-}
-
-// Infinite scroll over GET /articles (see useChunks): the whole catalog, or the matches of the search box once
-// typing pauses.
-function ArticlesPage() {
-	const [text, setText] = useState('');
-	const catalog = useChunks(useSearchTerm(text), articlesPath);
-	const { key: term, total } = catalog;
-	return (
-		<Page title="Articles">
-			<Field label="Search" type="search" name="q" placeholder="Name or code" autocomplete="off" value={text}
-				onInput={(e) => setText(e.currentTarget.value)} />
-			{total !== null && (
-				<p class="muted">{term ? `${total} found for "${term}".` : `${total} articles in the catalog.`}</p>
-			)}
-			{catalog.items.length > 0 && (
-				<table>
-					<thead><tr><th>Code</th><th>Description</th><th class="num">Price</th></tr></thead>
-					<tbody>
-						{catalog.items.map((article) => (
-							<tr key={article.id}>
-								<td>{article.code}</td>
-								<td>{article.description}</td>
-								<td class="num">{EUROS.format(article.price)}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			)}
-			{catalog.error && <ErrorBanner error={catalog.error} />}
-			{catalog.loading && <Loading />}
-			<div ref={catalog.marker} />
 		</Page>
 	);
 }

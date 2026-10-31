@@ -16,4 +16,4 @@ FROM unnest(
      ) WITH ORDINALITY AS p(name, base_price, n)
 CROSS JOIN unnest(ARRAY['black', 'blue', 'red', 'green', 'yellow', 'white', 'grey', 'orange', 'purple', 'pink'])
      WITH ORDINALITY AS c(color, n)
-ON CONFLICT (code) DO NOTHING;
+ON CONFLICT (code) WHERE organization_id IS NULL DO NOTHING;

@@ -44,6 +44,10 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 		Article pen = articleRepository.save(new Article("PEN", "Blue pen", new BigDecimal("2.50")));
 		saleA1 = sale(orgA, pen, 2);
 		sale(orgA, pen, 1);
+		// an article of org A (with its code counter), sold by org A: the line must go before the article
+		Article ownPen = articleRepository.save(new Article(orgA.getId(), "A-000001", "Own pen", BigDecimal.ONE, 5));
+		jdbc.update("INSERT INTO sales.article_code_counter VALUES (?, 1)", orgA.getId());
+		sale(orgA, ownPen, 1);
 		saleB1 = sale(orgB, pen, 3);
 	}
 
@@ -65,8 +69,10 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 				"identity.organizations", 1L,
 				"identity.users", 2L,
 				"identity.password_reset_link", 1L,
-				"sales.sale", 2L,
-				"sales.line", 3L));
+				"sales.sale", 3L,
+				"sales.article", 1L,
+				"sales.article_code_counter", 1L,
+				"sales.line", 4L));
 
 		assertThat(organizationRepository.existsById(orgA.getId())).isFalse();
 		assertThat(count("identity.users WHERE organization_id = ?", orgA.getId())).isZero();
@@ -112,7 +118,8 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 		assertThat(purgeOrganization(UUID.randomUUID()).values()).containsOnly(0L);
 
 		assertThat(organizationRepository.count()).isEqualTo(2);
-		assertThat(saleRepository.count()).isEqualTo(3);
+		assertThat(saleRepository.count()).isEqualTo(4);
+		assertThat(articleRepository.count()).isEqualTo(2);
 		assertThat(userRepository.count()).isEqualTo(4); // 3 + the SUPER_ADMIN
 	}
 
@@ -161,7 +168,7 @@ class OrganizationPurgeTests extends IntegrationTestSupport {
 				.containsEntry("purge_test.shelf", 2L)
 				.containsEntry("purge_test.branch_pair", 1L)
 				.containsEntry("purge_test.receipt", 1L)
-				.containsEntry("sales.sale", 2L)
+				.containsEntry("sales.sale", 3L)
 				.containsEntry("identity.organizations", 1L)
 				.doesNotContainKey("purge_test.bookmark");
 		assertThat(count("purge_test.branch WHERE id = ?", branchB)).isEqualTo(1);

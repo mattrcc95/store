@@ -35,6 +35,11 @@ paths:
 
         A line holds 1 to 20 pieces; the same article may appear on several lines (the client splits larger
         quantities).
+
+        Articles: the common ones and the caller's organization's own (any other → `no article has this id`). Every
+        sold piece leaves the article's `stock` (`null` = unlimited, never lowered); lines are taken out one by
+        one, and the first line that needs more than is left fails the whole sale (nothing saved, no stock
+        changed): `lines[i].quantity` = `only <n> left in stock for this line`.
       requestBody:
         required: true
         content:
@@ -62,7 +67,8 @@ paths:
         '400':
           description: |
             Validation failed. Line errors are keyed by index: `lines` = `it must not be empty`,
-            `lines[1].quantity` = `it must be between 1 and 20`, `lines[0].articleId` = `no article has this id`.
+            `lines[1].quantity` = `it must be between 1 and 20`, `lines[0].articleId` = `no article has this id`,
+            `lines[2].quantity` = `only 3 left in stock for this line`.
           content:
             application/problem+json:
               schema:

@@ -45,7 +45,8 @@ export function PasswordField(props) {
 	return <Field {...props} type={visible ? 'text' : 'password'} icon={toggle} />;
 }
 
-const Icon = ({ children }) => (
+// A 24×24 line icon drawn in the current text color; children are its SVG shapes.
+export const Icon = ({ children }) => (
 	<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
 		stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 		{children}
